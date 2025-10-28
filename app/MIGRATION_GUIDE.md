@@ -33,11 +33,11 @@ alembic revision --autogenerate -m "Initial migration - create users and product
 - `--autogenerate`: Tự động detect thay đổi từ models
 - `-m "message"`: Mô tả về migration này
 
-**Kết quả:** Sẽ tạo file mới trong `app/alembic/versions/` với tên dạng `xxxx_initial_migration.py`
+**Kết quả:** Sẽ tạo file mới trong `app/migration/versions/` với tên dạng `xxxx_initial_migration.py`
 
 ### Bước 4: Kiểm tra migration file (QUAN TRỌNG!)
 
-Mở file vừa tạo trong `app/alembic/versions/` và kiểm tra:
+Mở file vừa tạo trong `app/migration/versions/` và kiểm tra:
 
 - Các bảng được tạo có đúng không?
 - Các cột có đầy đủ không?
@@ -146,7 +146,7 @@ alembic stamp head  # Đánh dấu database ở version hiện tại
 
 ### Lỗi: "Can't locate revision identified by 'xxx'"
 
-Kiểm tra file trong `alembic/versions/` có đủ không
+Kiểm tra file trong `migration/versions/` có đủ không
 
 ### Lỗi kết nối database
 
@@ -230,7 +230,7 @@ alembic upgrade head
 
 ```
 app/
-├── alembic/
+├── migration/
 │   ├── versions/          # Các file migration
 │   │   ├── xxxx_initial.py
 │   │   └── yyyy_add_field.py
