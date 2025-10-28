@@ -4,7 +4,7 @@
 
 requests
 python-dotenv
-
+pydantic
 alembic
 sqlalchemy>=1.4
 psycopg2-binary
