@@ -1,18 +1,26 @@
-from logging.config import fileConfig
 import os
-from dotenv import load_dotenv, find_dotenv
+from logging.config import fileConfig
+from pathlib import Path
+
+from dotenv import load_dotenv
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 
 from alembic import context
 
+# Load environment variables from .env file
+# .env file is in the root directory (one level up from app/migration)
+env_path = Path(__file__).parent.parent.parent / ".env"
+load_dotenv(env_path)
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-load_dotenv(find_dotenv())
-_database_url = os.getenv("DATABASE_URL")
-if _database_url:
-    config.set_main_option("sqlalchemy.url", _database_url)
+
+# Override sqlalchemy.url with DATABASE_URL from environment if available
+database_url = os.getenv("DATABASE_URL")
+if database_url:
+    config.set_main_option("sqlalchemy.url", database_url)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
@@ -23,9 +31,7 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
-
-from models import Base
-target_metadata = Base.metadata
+target_metadata = None
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

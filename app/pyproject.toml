@@ -10,6 +10,11 @@ authors= [
 ]
 dependencies = [
     "alembic>=1.17.0",
+    "langchain>=1.0.2",
+    "langchain-community>=0.4.1",
+    "langchain-core>=1.0.1",
+    "langchain-openai>=1.0.1",
+    "langgraph>=1.0.1",
     "psycopg2-binary>=2.9.11",
     "pydantic>=2.12.3",
     "python-dotenv>=1.2.1",
