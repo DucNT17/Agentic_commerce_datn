@@ -10,7 +10,7 @@ from alembic import context
 
 # Load environment variables from .env file
 # .env file is in the root directory (one level up from app/migration)
-env_path = Path(__file__).parent.parent.parent / ".env"
+env_path = Path(__file__).parent.parent / ".env"
 load_dotenv(env_path)
 
 # this is the Alembic Config object, which provides
