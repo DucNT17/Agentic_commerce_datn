@@ -21,7 +21,6 @@ Dự án được chia thành 2 phần chính:
 - **Framework**: Next.js 15 (App Router)
 - **AI SDK**: Vercel AI SDK
 - **UI**: shadcn/ui + Tailwind CSS
-- **Database**: PostgreSQL với Drizzle ORM
 - **Authentication**: NextAuth.js (Auth.js)
 - **Package Manager**: pnpm
 
