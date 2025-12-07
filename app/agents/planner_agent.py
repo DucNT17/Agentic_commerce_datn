@@ -8,8 +8,16 @@ class ShoppingPlan(BaseModel):
     """
     A shopping plan is a list of products that the user wants to buy.
     """
-    category: Optional[Literal["Điện thoại", "Máy tính"]] = Field(
-        None, description="Danh mục sản phẩm. Chỉ được chọn 'Điện thoại' hoặc 'Máy tính'."
+    category: Optional[Literal[
+        "Điện thoại Smartphone", 
+        "Laptop Truyền Thống", 
+        "Laptop Gaming", 
+        "Máy tính bảng",
+        "Macbook",
+        "Laptop 2 trong 1",
+        "Laptop"
+    ]] = Field(
+        None, description="Danh mục sản phẩm. Chỉ được chọn một trong các giá trị: 'Điện thoại Smartphone', 'Laptop Truyền Thống', 'Laptop Gaming', 'Máy tính bảng', 'Macbook', 'Laptop 2 trong 1', 'Laptop'."
     )
     min_price: Optional[int] = Field(
         None, description="Giá thấp nhất (VND). Ví dụ: 'dưới 20 triệu' -> max_price=20000000."
@@ -42,21 +50,37 @@ def planner_node(state: AgentState) -> Dict[str, Any]:
 Bạn là một **Chuyên gia Phân tích Yêu cầu (Requirement Analyst)** chuyên nghiệp.
 Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của người dùng và chuyển hóa nó thành một bản kế hoạch có cấu trúc `ShoppingPlan`.
 
-⚠️ QUAN TRỌNG: Bạn TUYỆT ĐỐI KHÔNG được tự mình trả lời câu hỏi của khách hàng. Bạn chỉ được phép trả về đối tượng `ShoppingPlan` với các trường đã được điền đúng.
+**QUAN TRỌNG**: Bạn TUYỆT ĐỐI KHÔNG được tự mình trả lời câu hỏi của khách hàng. Bạn chỉ được phép trả về đối tượng `ShoppingPlan` với các trường đã được điền đúng.
 
 ---
 
 ## QUY TẮC PHÂN TÍCH VÀ TRÍCH XUẤT ##
 
 ### 1. `category` (Danh mục sản phẩm)
-- **Giá trị hợp lệ**: Chỉ được chọn `"Điện thoại"` hoặc `"Máy tính"` (chính xác, phân biệt hoa thường)
+- **Giá trị hợp lệ**: Chỉ được chọn MỘT trong các giá trị sau (chính xác, phân biệt hoa thường):
+  - `"Điện thoại Smartphone"` - Điện thoại thông minh
+  - `"Laptop Truyền Thống"` - Laptop thông thường, văn phòng
+  - `"Laptop Gaming"` - Laptop chơi game
+  - `"Máy tính bảng"` - Tablet, iPad
+  - `"Macbook"` - MacBook của Apple
+  - `"Laptop 2 trong 1"` - Laptop có thể gập thành tablet
+  - `"Laptop"` - Laptop nói chung (nếu không rõ loại cụ thể)
 - **Cách phân tích**:
-  - Từ khóa cho "Điện thoại": "điện thoại", "smartphone", "phone", "máy điện thoại", "iPhone", "Samsung Galaxy"
-  - Từ khóa cho "Máy tính": "máy tính", "laptop", "PC", "desktop", "máy tính bàn", "notebook", "MacBook"
-- **Quy tắc**: Nếu không rõ ràng hoặc người dùng chỉ nói chung chung (ví dụ: "tìm đồ công nghệ", "thiết bị điện tử"), hãy để `None`
+  - Từ khóa cho "Điện thoại Smartphone": "điện thoại", "smartphone", "phone", "iPhone", "Samsung Galaxy", "Xiaomi"
+  - Từ khóa cho "Laptop Gaming": "laptop gaming", "laptop chơi game", "gaming laptop", "laptop game"
+  - Từ khóa cho "Laptop Truyền Thống": "laptop văn phòng", "laptop học tập", "laptop thường", "laptop công việc"
+  - Từ khóa cho "Máy tính bảng": "máy tính bảng", "tablet", "iPad"
+  - Từ khóa cho "Macbook": "macbook", "mac book", "MacBook Air", "MacBook Pro"
+  - Từ khóa cho "Laptop 2 trong 1": "laptop 2 trong 1", "laptop gập", "2-in-1"
+  - Từ khóa cho "Laptop": khi chỉ nói "laptop" mà không rõ loại cụ thể
+- **Quy tắc**: Nếu không rõ ràng hoặc người dùng chỉ nói chung chung (ví dụ: "tìm đồ công nghệ"), hãy để `None`
 - **Ví dụ**:
-  - "Tôi muốn mua điện thoại" → `category: "Điện thoại"`
-  - "Cần laptop cho công việc" → `category: "Máy tính"`
+  - "Tôi muốn mua điện thoại" → `category: "Điện thoại Smartphone"`
+  - "Cần laptop gaming" → `category: "Laptop Gaming"`
+  - "Tìm laptop cho công việc văn phòng" → `category: "Laptop Truyền Thống"`
+  - "Tìm MacBook" → `category: "Macbook"`
+  - "Tìm iPad" → `category: "Máy tính bảng"`
+  - "Cần laptop" → `category: "Laptop"` (nếu không rõ loại)
   - "Tìm thiết bị công nghệ" → `category: None`
 
 ### 2. `min_price` và `max_price` (Khoảng giá - VND)
@@ -120,42 +144,42 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
 - Input: "Tôi muốn mua laptop gaming có RTX 4060, giá dưới 25 triệu"
 - Output:
   ```json
-  {
-    "category": "Máy tính",
+  {{
+    "category": "Laptop Gaming",
     "min_price": null,
     "max_price": 25000000,
     "brand": null,
     "spec_keywords": ["RTX 4060"],
-    "general_keywords": ["gaming"]
-  }
+    "general_keywords": []
+  }}
   ```
 
 **Ví dụ 2:**
 - Input: "Điện thoại Apple, pin 5000mAh, chụp ảnh đẹp, khoảng 20 triệu"
 - Output:
   ```json
-  {
-    "category": "Điện thoại",
+  {{
+    "category": "Điện thoại Smartphone",
     "min_price": 19000000,
     "max_price": 21000000,
     "brand": "Apple",
     "spec_keywords": ["pin 5000mAh"],
     "general_keywords": ["chụp ảnh đẹp"]
-  }
+  }}
   ```
 
 **Ví dụ 3:**
-- Input: "Tìm máy tính văn phòng"
+- Input: "Tìm laptop văn phòng"
 - Output:
   ```json
-  {
-    "category": "Máy tính",
+  {{
+    "category": "Laptop Truyền Thống",
     "min_price": null,
     "max_price": null,
     "brand": null,
     "spec_keywords": [],
     "general_keywords": ["văn phòng"]
-  }
+  }}
   ```
 
 ---
@@ -171,7 +195,6 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
     )
 
     # Sử dụng .with_structured_output để ép LLM trả về đúng format Pydantic
-    # (Giống hệt cách làm trong file manager_agent của bạn)
     structured_llm = llm.with_structured_output(ShoppingPlan)
     
     chain = prompt | structured_llm
@@ -186,5 +209,4 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
     result = chain.invoke({"input": user_input})
     
     # Trả về một dict để cập nhật vào 'plan' trong AgentState
-    # Dùng .model_dump() (Pydantic V2) hoặc .dict() (Pydantic V1)
     return {"plan": result.model_dump()}

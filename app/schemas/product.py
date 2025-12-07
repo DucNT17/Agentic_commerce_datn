@@ -2,26 +2,26 @@
 from typing import Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field, validator, HttpUrl
 from decimal import Decimal
-from datetime import datetime
+from datetime import datetime, timezone
 
-class ProductSchema(BaseModel):
+class ProductRuntime(BaseModel):
     """
     Schema chuẩn hóa cho sản phẩm từ MỌI nguồn (eBay API, Tiki crawl, Shopee crawl...)
     Đây là contract chung mà DataAgent phải tuân thủ.
     """
     # --- Metadata nguồn ---
-    source: Literal["ebay", "tiki", "shopee", "lazada", "sendo"]
+    source: Literal["ebay", "tiki", "lazada"]
     source_id: Optional[str] = None  # ID gốc từ nguồn (eBay itemId, Tiki product_id...)
     
     # --- Thông tin cơ bản (BẮT BUỘC) ---
     name: str = Field(..., min_length=1, max_length=500)
     url: str
-    category: str  # 'Điện thoại', 'Máy tính', 'Laptop'...
+    category: str  # 'Điện thoại', 'Máy tính', 'Laptop'
     
     # --- Giá cả (LUÔN là VND sau khi chuẩn hóa) ---
     price_vnd: Decimal = Field(..., ge=0, description="Giá sau khi convert về VND")
     original_price: Optional[Decimal] = None  # Giá gốc (chưa giảm giá)
-    original_currency: str = "VND"  # "USD", "VND"
+    original_currency: str = "VND"
     
     # --- Thông tin bổ sung ---
     brand: Optional[str] = None
@@ -42,10 +42,10 @@ class ProductSchema(BaseModel):
     
     # --- Shipping & Location ---
     shipping_cost_vnd: Optional[Decimal] = Field(None, ge=0)
-    location: Optional[str] = None  # "Hà Nội", "California, US"
+    location: Optional[str] = None  # "Hà Nội", "Hồ Chí Minh"
     
     # --- Timestamp ---
-    fetched_at: datetime = Field(default_factory=datetime.utcnow)
+    fetched_at: datetime = Field(default_factory=lambda: datetime.now())
     
     class Config:
         json_encoders = {
@@ -86,3 +86,7 @@ class ProductSchema(BaseModel):
     
     def __repr__(self):
         return f"[{self.source}] {self.name} - {self.price_vnd:,.0f} VND"
+
+
+# Alias để tương thích với code cũ
+ProductRuntime = ProductSchema
