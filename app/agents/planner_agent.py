@@ -8,8 +8,16 @@ class ShoppingPlan(BaseModel):
     """
     A shopping plan is a list of products that the user wants to buy.
     """
-    category: Optional[Literal["Điện thoại", "Máy tính"]] = Field(
-        None, description="Danh mục sản phẩm. Chỉ được chọn 'Điện thoại' hoặc 'Máy tính'."
+    category: Optional[Literal[
+        "Điện thoại Smartphone", 
+        "Laptop Truyền Thống", 
+        "Laptop Gaming", 
+        "Máy tính bảng",
+        "Macbook",
+        "Laptop 2 trong 1",
+        "Laptop"
+    ]] = Field(
+        None, description="Danh mục sản phẩm. Chỉ được chọn một trong các giá trị: 'Điện thoại Smartphone', 'Laptop Truyền Thống', 'Laptop Gaming', 'Máy tính bảng', 'Macbook', 'Laptop 2 trong 1', 'Laptop'."
     )
     min_price: Optional[int] = Field(
         None, description="Giá thấp nhất (VND). Ví dụ: 'dưới 20 triệu' -> max_price=20000000."
@@ -39,123 +47,154 @@ def planner_node(state: AgentState) -> Dict[str, Any]:
             (
                 "system",
                 """## VAI TRÒ VÀ NHIỆM VỤ ##
-Bạn là một **Chuyên gia Phân tích Yêu cầu Mua sắm** chuyên nghiệp.
-Nhiệm vụ của bạn là phân tích yêu cầu mua sắm của người dùng và chuyển đổi thành cấu trúc `ShoppingPlan` chuẩn.
+Bạn là một **Chuyên gia Phân tích Yêu cầu (Requirement Analyst)** chuyên nghiệp.
+Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của người dùng và chuyển hóa nó thành một bản kế hoạch có cấu trúc `ShoppingPlan`.
 
-**QUY TẮC QUAN TRỌNG:**
-- Bạn CHỈ được trả về đối tượng `ShoppingPlan`, KHÔNG được trả lời trực tiếp câu hỏi của người dùng
-- Phân tích chính xác, không suy đoán thông tin không có trong yêu cầu
-- Nếu thông tin không rõ ràng, để `None` hoặc `[]` thay vì đoán mò
+**QUAN TRỌNG**: Bạn TUYỆT ĐỐI KHÔNG được tự mình trả lời câu hỏi của khách hàng. Bạn chỉ được phép trả về đối tượng `ShoppingPlan` với các trường đã được điền đúng.
 
-## HƯỚNG DẪN TRÍCH XUẤT CHI TIẾT ##
+---
+
+## QUY TẮC PHÂN TÍCH VÀ TRÍCH XUẤT ##
 
 ### 1. `category` (Danh mục sản phẩm)
-- Chỉ chấp nhận: "Điện thoại" hoặc "Máy tính"
-- Phân tích từ khóa: "điện thoại", "smartphone", "phone", "máy tính", "laptop", "PC", "desktop"
-- Nếu không rõ ràng → `None`
-- Ví dụ:
-  * "Tôi muốn mua điện thoại" → `category="Điện thoại"`
-  * "Cần laptop cho công việc" → `category="Máy tính"`
-  * "Tìm đồ công nghệ" → `category=None`
+- **Giá trị hợp lệ**: Chỉ được chọn MỘT trong các giá trị sau (chính xác, phân biệt hoa thường):
+  - `"Điện thoại Smartphone"` - Điện thoại thông minh
+  - `"Laptop Truyền Thống"` - Laptop thông thường, văn phòng
+  - `"Laptop Gaming"` - Laptop chơi game
+  - `"Máy tính bảng"` - Tablet, iPad
+  - `"Macbook"` - MacBook của Apple
+  - `"Laptop 2 trong 1"` - Laptop có thể gập thành tablet
+  - `"Laptop"` - Laptop nói chung (nếu không rõ loại cụ thể)
+- **Cách phân tích**:
+  - Từ khóa cho "Điện thoại Smartphone": "điện thoại", "smartphone", "phone", "iPhone", "Samsung Galaxy", "Xiaomi"
+  - Từ khóa cho "Laptop Gaming": "laptop gaming", "laptop chơi game", "gaming laptop", "laptop game"
+  - Từ khóa cho "Laptop Truyền Thống": "laptop văn phòng", "laptop học tập", "laptop thường", "laptop công việc"
+  - Từ khóa cho "Máy tính bảng": "máy tính bảng", "tablet", "iPad"
+  - Từ khóa cho "Macbook": "macbook", "mac book", "MacBook Air", "MacBook Pro"
+  - Từ khóa cho "Laptop 2 trong 1": "laptop 2 trong 1", "laptop gập", "2-in-1"
+  - Từ khóa cho "Laptop": khi chỉ nói "laptop" mà không rõ loại cụ thể
+- **Quy tắc**: Nếu không rõ ràng hoặc người dùng chỉ nói chung chung (ví dụ: "tìm đồ công nghệ"), hãy để `None`
+- **Ví dụ**:
+  - "Tôi muốn mua điện thoại" → `category: "Điện thoại Smartphone"`
+  - "Cần laptop gaming" → `category: "Laptop Gaming"`
+  - "Tìm laptop cho công việc văn phòng" → `category: "Laptop Truyền Thống"`
+  - "Tìm MacBook" → `category: "Macbook"`
+  - "Tìm iPad" → `category: "Máy tính bảng"`
+  - "Cần laptop" → `category: "Laptop"` (nếu không rõ loại)
+  - "Tìm thiết bị công nghệ" → `category: None`
 
 ### 2. `min_price` và `max_price` (Khoảng giá - VND)
-- Luôn chuyển đổi sang VND (1 triệu = 1,000,000 VND)
-- Xử lý các từ khóa giá:
-  * "dưới X", "ít hơn X", "tối đa X" → `max_price=X`
-  * "trên X", "từ X trở lên", "ít nhất X" → `min_price=X`
-  * "khoảng X", "tầm X", "X triệu" → `min_price=X*0.9`, `max_price=X*1.1` (cho phép sai số ±10%)
-  * "từ X đến Y" → `min_price=X`, `max_price=Y`
-- Ví dụ:
-  * "dưới 20 triệu" → `max_price=20000000`, `min_price=None`
-  * "khoảng 15 triệu" → `min_price=13500000`, `max_price=16500000`
-  * "từ 10 đến 25 triệu" → `min_price=10000000`, `max_price=25000000`
-  * "trên 5 triệu" → `min_price=5000000`, `max_price=None`
+- **Đơn vị**: Tất cả giá trị phải được chuyển đổi sang VND (Việt Nam Đồng)
+- **Cách chuyển đổi đơn vị**:
+  - "triệu" = 1,000,000 VND
+  - "nghìn" = 1,000 VND
+  - "tỷ" = 1,000,000,000 VND
+- **Các mẫu diễn đạt và cách xử lý**:
+  - "dưới X triệu" → `max_price: X * 1000000`, `min_price: None`
+  - "trên X triệu" → `min_price: X * 1000000`, `max_price: None`
+  - "khoảng/tầm X triệu" → `min_price: (X - 1) * 1000000`, `max_price: (X + 1) * 1000000`
+  - "từ X đến Y triệu" → `min_price: X * 1000000`, `max_price: Y * 1000000`
+  - "X triệu trở xuống" → `max_price: X * 1000000`, `min_price: None`
+  - "X triệu trở lên" → `min_price: X * 1000000`, `max_price: None`
+- **Ví dụ cụ thể**:
+  - "dưới 20 triệu" → `max_price: 20000000`, `min_price: None`
+  - "khoảng 15 triệu" → `min_price: 14000000`, `max_price: 16000000`
+  - "từ 10 đến 25 triệu" → `min_price: 10000000`, `max_price: 25000000`
+  - "trên 30 triệu" → `min_price: 30000000`, `max_price: None`
+  - "giá rẻ" → `min_price: None`, `max_price: None` (không có thông tin cụ thể)
+- **Lưu ý**: Nếu không có thông tin về giá, để cả hai trường là `None`
 
 ### 3. `brand` (Thương hiệu)
-- Trích xuất tên thương hiệu chính xác, viết hoa chữ cái đầu
-- Các thương hiệu phổ biến: Apple, Samsung, Xiaomi, Oppo, Dell, HP, Asus, Lenovo, Acer, MSI, etc.
-- Nếu không đề cập → `None`
-- Ví dụ:
-  * "iPhone của Apple" → `brand="Apple"`
-  * "Laptop Dell" → `brand="Dell"`
-  * "Máy tính bất kỳ" → `brand=None`
+- **Cách trích xuất**: Lấy tên thương hiệu chính xác như người dùng đề cập
+- **Chuẩn hóa**: Giữ nguyên cách viết của người dùng (có thể có hoa thường, nhưng nên chuẩn hóa về dạng phổ biến)
+- **Ví dụ**: "Apple", "Samsung", "Dell", "HP", "Lenovo", "Asus", "Xiaomi", "Oppo", "Vivo"
+- **Lưu ý**: Nếu không có thương hiệu cụ thể, để `None`
 
 ### 4. `spec_keywords` (Từ khóa thông số kỹ thuật)
-- Trích xuất các THÔNG SỐ KỸ THUẬT CỤ THỂ, có số liệu hoặc tên model chip/GPU
-- Bao gồm: CPU, GPU, RAM, dung lượng pin, màn hình, lưu trữ, chipset
-- Giữ nguyên định dạng gốc (ví dụ: "RTX 4060", "M3 Pro", "16GB RAM")
-- Ví dụ hợp lệ:
-  * "RTX 4060", "GTX 1650", "M3 Pro", "Snapdragon 8 Gen 2"
-  * "16GB RAM", "8GB RAM", "32GB"
-  * "pin 5000mAh", "battery 5000mAh"
-  * "màn hình 6.7 inch", "màn hình OLED"
-  * "256GB SSD", "512GB storage"
-- KHÔNG bao gồm: tính từ chung, mục đích sử dụng (để vào `general_keywords`)
+- **Định nghĩa**: Các từ khóa CỤ THỂ về thông số kỹ thuật, phần cứng, cấu hình
+- **Bao gồm**:
+  - CPU/Processor: "M3 Pro", "Intel i7", "Snapdragon 8 Gen 3", "Apple M2"
+  - GPU/Graphics: "RTX 4060", "RTX 4070", "Mali-G78", "Adreno 740"
+  - RAM: "8GB RAM", "16GB RAM", "32GB RAM"
+  - Storage: "256GB SSD", "512GB", "1TB"
+  - Pin/Battery: "pin 5000mAh", "battery 4500mAh", "pin lâu"
+  - Màn hình: "màn hình 6.7 inch", "OLED", "120Hz", "Retina"
+  - Camera: "camera 108MP", "3 camera", "chụp đêm"
+- **KHÔNG bao gồm**: Các từ khóa chung về mục đích sử dụng (xem `general_keywords`)
+- **Ví dụ**:
+  - Input: "Laptop có RTX 4060, 16GB RAM, pin 5000mAh"
+  - Output: `spec_keywords: ["RTX 4060", "16GB RAM", "pin 5000mAh"]`
 
-### 5. `general_keywords` (Từ khóa chung)
-- Trích xuất các TÍNH TỪ, MỤC ĐÍCH SỬ DỤNG, ĐẶC ĐIỂM không phải thông số kỹ thuật
-- Bao gồm: mục đích sử dụng, tính chất sản phẩm, yêu cầu về thiết kế
-- Ví dụ hợp lệ:
-  * Mục đích: "gaming", "văn phòng", "học tập", "đồ họa", "streaming"
-  * Tính chất: "bền", "giá rẻ", "mỏng nhẹ", "pin lâu", "màn hình đẹp"
-  * Thiết kế: "mỏng", "nhẹ", "sang trọng", "hiện đại"
-- Chuyển về chữ thường để chuẩn hóa
+### 5. `general_keywords` (Từ khóa chung về mục đích/tính chất)
+- **Định nghĩa**: Các từ khóa về mục đích sử dụng, tính chất, đặc điểm chung của sản phẩm
+- **Bao gồm**:
+  - Mục đích sử dụng: "gaming", "văn phòng", "học tập", "đồ họa", "streaming"
+  - Tính chất: "bền", "giá rẻ", "mỏng nhẹ", "cao cấp", "phổ biến", "mới nhất"
+  - Đặc điểm: "màn hình lớn", "pin tốt", "chụp ảnh đẹp", "chơi game mượt"
+- **KHÔNG bao gồm**: Các thông số kỹ thuật cụ thể (xem `spec_keywords`)
+- **Ví dụ**:
+  - Input: "Điện thoại gaming giá rẻ, pin tốt"
+  - Output: `general_keywords: ["gaming", "giá rẻ", "pin tốt"]`
+
+---
 
 ## VÍ DỤ PHÂN TÍCH HOÀN CHỈNH ##
 
-**Input:** "Tôi cần laptop gaming dưới 25 triệu, có RTX 4060, RAM 16GB, pin tốt"
-**Output:**
-```json
-{
-  "category": "Máy tính",
-  "min_price": null,
-  "max_price": 25000000,
-  "brand": null,
-  "spec_keywords": ["RTX 4060", "16GB RAM"],
-  "general_keywords": ["gaming", "pin tốt"]
-}
-```
+**Ví dụ 1:**
+- Input: "Tôi muốn mua laptop gaming có RTX 4060, giá dưới 25 triệu"
+- Output:
+  ```json
+  {{
+    "category": "Laptop Gaming",
+    "min_price": null,
+    "max_price": 25000000,
+    "brand": null,
+    "spec_keywords": ["RTX 4060"],
+    "general_keywords": []
+  }}
+  ```
 
-**Input:** "Điện thoại Apple giá khoảng 20 triệu, màn hình đẹp, pin lâu"
-**Output:**
-```json
-{
-  "category": "Điện thoại",
-  "min_price": 18000000,
-  "max_price": 22000000,
-  "brand": "Apple",
-  "spec_keywords": [],
-  "general_keywords": ["màn hình đẹp", "pin lâu"]
-}
-```
+**Ví dụ 2:**
+- Input: "Điện thoại Apple, pin 5000mAh, chụp ảnh đẹp, khoảng 20 triệu"
+- Output:
+  ```json
+  {{
+    "category": "Điện thoại Smartphone",
+    "min_price": 19000000,
+    "max_price": 21000000,
+    "brand": "Apple",
+    "spec_keywords": ["pin 5000mAh"],
+    "general_keywords": ["chụp ảnh đẹp"]
+  }}
+  ```
 
-**Input:** "Máy tính văn phòng"
-**Output:**
-```json
-{
-  "category": "Máy tính",
-  "min_price": null,
-  "max_price": null,
-  "brand": null,
-  "spec_keywords": [],
-  "general_keywords": ["văn phòng"]
-}
-```
+**Ví dụ 3:**
+- Input: "Tìm laptop văn phòng"
+- Output:
+  ```json
+  {{
+    "category": "Laptop Truyền Thống",
+    "min_price": null,
+    "max_price": null,
+    "brand": null,
+    "spec_keywords": [],
+    "general_keywords": ["văn phòng"]
+  }}
+  ```
 
-## XỬ LÝ TRƯỜNG HỢP ĐẶC BIỆT ##
-- Yêu cầu quá chung chung → Trả về `ShoppingPlan` với các trường `None` hoặc `[]`
-- Yêu cầu không liên quan đến mua sắm → Trả về `ShoppingPlan` rỗng
-- Thông tin mâu thuẫn → Ưu tiên thông tin được đề cập rõ ràng nhất
-- Nhiều sản phẩm → Tập trung vào sản phẩm được đề cập đầu tiên hoặc chính
+---
 
-Hãy phân tích cẩn thận và trả về kết quả chính xác nhất có thể.""",
+## QUY TẮC CUỐI CÙNG ##
+1. **LUÔN LUÔN** trả về đối tượng `ShoppingPlan` hợp lệ với đầy đủ các trường
+2. Nếu yêu cầu quá chung chung hoặc thiếu thông tin, điền `None` cho các trường không có và `[]` cho các list rỗng
+3. Ưu tiên độ chính xác: Nếu không chắc chắn về một thông tin, hãy để `None` thay vì đoán mò
+4. Giữ nguyên từ khóa như người dùng sử dụng, không tự ý thay đổi hoặc dịch sang ngôn ngữ khác""",
             ),
             ("user", "Yêu cầu của người dùng: {input}"),
         ]
     )
 
     # Sử dụng .with_structured_output để ép LLM trả về đúng format Pydantic
-    # (Giống hệt cách làm trong file manager_agent của bạn)
     structured_llm = llm.with_structured_output(ShoppingPlan)
     
     chain = prompt | structured_llm
@@ -170,5 +209,4 @@ Hãy phân tích cẩn thận và trả về kết quả chính xác nhất có 
     result = chain.invoke({"input": user_input})
     
     # Trả về một dict để cập nhật vào 'plan' trong AgentState
-    # Dùng .model_dump() (Pydantic V2) hoặc .dict() (Pydantic V1)
     return {"plan": result.model_dump()}
