@@ -1,0 +1,337 @@
+# app/graph/workflow.py
+"""
+LangGraph Workflow Definition cho hệ thống Multi-Agent Shopping Assistant.
+
+File này định nghĩa luồng xử lý chính của hệ thống, bao gồm:
+1. Định nghĩa các nodes (agents)
+2. Định nghĩa các edges (kết nối giữa các agents)
+3. Điều kiện routing (conditional edges)
+4. Compile graph thành executable workflow
+
+Luồng chính:
+    User Input -> Manager -> Planner -> DataAgent -> BuyerAgent -> Response
+                    ^                                     |
+                    |_____________________________________|
+                              (nếu cần xử lý yêu cầu mới)
+"""
+
+from typing import Literal, Dict, Any
+from langgraph.graph import StateGraph, START, END
+from langchain_core.messages import HumanMessage, AIMessage
+
+from app.graph.state import AgentState
+from app.agents.planner_agent import planner_node
+from app.agents.data_agent import data_node
+from app.agents.buyer_agent import buyer_node
+from app.config import llm
+
+
+# ==============================================================================
+# 1. MANAGER NODE - Điều phối luồng xử lý
+# ==============================================================================
+
+def manager_node(state: AgentState) -> Dict[str, Any]:
+    """
+    Node Điều phối (Manager/Orchestrator):
+    
+    Nhiệm vụ:
+    1. Phân tích tin nhắn đầu vào của người dùng
+    2. Xác định agent tiếp theo cần gọi
+    3. Xử lý các trường hợp đặc biệt (greeting, out-of-scope, etc.)
+    
+    Returns:
+        Dict cập nhật state với next_agent_to_call
+    """
+    print("---NODE: MANAGER---")
+    
+    messages = state.get("messages", [])
+    report_generated = state.get("report_generated", False)
+    
+    if not messages:
+        print(">>> Manager: Không có messages, kết thúc.")
+        return {"next_agent_to_call": "end"}
+    
+    # Lấy tin nhắn cuối cùng
+    last_message = messages[-1]
+    user_input = last_message.content if hasattr(last_message, 'content') else str(last_message)
+    
+    # Nếu đã có báo cáo -> chuyển thẳng đến buyer để xử lý follow-up
+    if report_generated:
+        print(">>> Manager: Đã có báo cáo, chuyển đến Buyer để xử lý follow-up.")
+        return {
+            "next_agent_to_call": "buyer",
+            "user_request": user_input
+        }
+    
+    # Phân tích intent của người dùng
+    intent = _analyze_user_intent(user_input)
+    print(f">>> Manager: Intent phân tích = {intent}")
+    
+    if intent == "shopping":
+        # Yêu cầu mua sắm -> Planner
+        return {
+            "next_agent_to_call": "planner",
+            "user_request": user_input
+        }
+    elif intent == "greeting":
+        # Chào hỏi -> Trả lời trực tiếp và kết thúc
+        greeting_response = _generate_greeting_response(user_input)
+        return {
+            "next_agent_to_call": "end",
+            "messages": [AIMessage(content=greeting_response)]
+        }
+    elif intent == "out_of_scope":
+        # Ngoài phạm vi -> Từ chối lịch sự
+        decline_response = _generate_decline_response(user_input)
+        return {
+            "next_agent_to_call": "end",
+            "messages": [AIMessage(content=decline_response)]
+        }
+    else:
+        # Mặc định -> Planner
+        return {
+            "next_agent_to_call": "planner",
+            "user_request": user_input
+        }
+
+
+def _analyze_user_intent(user_input: str) -> Literal["shopping", "greeting", "out_of_scope", "unknown"]:
+    """
+    Phân tích intent của người dùng sử dụng LLM.
+    
+    Returns:
+        Một trong các giá trị: shopping, greeting, out_of_scope, unknown
+    """
+    prompt = f"""Phân tích câu sau và cho biết ý định của người dùng.
+
+Câu: "{user_input}"
+
+Trả về DUY NHẤT một trong các giá trị sau:
+- "shopping": Nếu người dùng muốn tìm kiếm, mua sắm, so sánh sản phẩm điện tử (điện thoại, laptop, máy tính)
+- "greeting": Nếu người dùng chỉ chào hỏi, hỏi thăm (xin chào, hello, hi, bạn là ai, bạn làm gì)
+- "out_of_scope": Nếu yêu cầu không liên quan đến mua sắm điện tử (hỏi thời tiết, làm bài tập, code, etc.)
+- "unknown": Nếu không rõ ý định
+
+Chỉ trả về một từ, không giải thích."""
+
+    response = llm.invoke(prompt)
+    result = response.content.strip().lower().replace('"', '').replace("'", "")
+    
+    valid_intents = ["shopping", "greeting", "out_of_scope", "unknown"]
+    return result if result in valid_intents else "unknown"
+
+
+def _generate_greeting_response(user_input: str) -> str:
+    """Tạo câu trả lời cho greeting."""
+    return """Xin chào! 👋 
+
+Tôi là **Trợ lý Mua sắm AI** - chuyên gia tư vấn sản phẩm điện tử.
+
+Tôi có thể giúp bạn:
+- 🔍 **Tìm kiếm** điện thoại, laptop phù hợp với nhu cầu
+- 📊 **So sánh** các sản phẩm để đưa ra lựa chọn tốt nhất
+- 💡 **Tư vấn** dựa trên ngân sách và yêu cầu cụ thể
+
+**Ví dụ**: "Tìm laptop gaming dưới 25 triệu" hoặc "So sánh iPhone 15 và Samsung S24"
+
+Bạn cần tìm sản phẩm gì ạ?"""
+
+
+def _generate_decline_response(user_input: str) -> str:
+    """Tạo câu từ chối lịch sự cho yêu cầu ngoài phạm vi."""
+    return """Xin lỗi, tôi là **Trợ lý Mua sắm AI** chuyên về sản phẩm điện tử.
+
+Tôi chỉ có thể hỗ trợ:
+- 📱 Tìm kiếm và so sánh **điện thoại**
+- 💻 Tìm kiếm và so sánh **laptop, máy tính**
+
+Nếu bạn cần tìm sản phẩm điện tử, hãy cho tôi biết yêu cầu cụ thể nhé!
+
+**Ví dụ**: "Tìm điện thoại Samsung dưới 10 triệu" hoặc "Laptop cho sinh viên"."""
+
+
+# ==============================================================================
+# 2. ROUTING FUNCTIONS - Điều hướng giữa các nodes
+# ==============================================================================
+
+def route_after_manager(state: AgentState) -> Literal["planner", "buyer", "end"]:
+    """
+    Router sau Manager node.
+    Xác định node tiếp theo dựa trên next_agent_to_call.
+    """
+    next_agent = state.get("next_agent_to_call", "end")
+    print(f">>> Routing after Manager: next_agent = {next_agent}")
+    
+    if next_agent == "planner":
+        return "planner"
+    elif next_agent == "buyer":
+        return "buyer"
+    else:
+        return "end"
+
+
+def route_after_buyer(state: AgentState) -> Literal["manager", "end"]:
+    """
+    Router sau Buyer node.
+    Kiểm tra nếu buyer yêu cầu chuyển về manager (yêu cầu mới).
+    """
+    next_agent = state.get("next_agent", "")
+    print(f">>> Routing after Buyer: next_agent = {next_agent}")
+    
+    if next_agent == "manager":
+        return "manager"
+    else:
+        return "end"
+
+
+# ==============================================================================
+# 3. BUILD GRAPH - Xây dựng đồ thị LangGraph
+# ==============================================================================
+
+def build_shopping_graph() -> StateGraph:
+    """
+    Xây dựng và trả về đồ thị LangGraph cho hệ thống Shopping Assistant.
+    
+    Cấu trúc đồ thị:
+    
+        START
+          |
+          v
+       [Manager] -----> [END] (greeting/out_of_scope)
+          |
+          v
+       [Planner]
+          |
+          v
+       [DataAgent]
+          |
+          v
+        [Buyer] -----> [END] (normal flow)
+          |
+          +---------> [Manager] (new query request)
+    
+    Returns:
+        StateGraph đã được định nghĩa với nodes và edges
+    """
+    # Khởi tạo graph với AgentState
+    graph = StateGraph(AgentState)
+    
+    # === Thêm các Nodes ===
+    graph.add_node("manager", manager_node)
+    graph.add_node("planner", planner_node)
+    graph.add_node("data_agent", data_node)
+    graph.add_node("buyer", buyer_node)
+    
+    # === Thêm các Edges ===
+    
+    # 1. Entry point: START -> Manager
+    graph.add_edge(START, "manager")
+    
+    # 2. Manager -> (conditional) Planner/Buyer/END
+    graph.add_conditional_edges(
+        "manager",
+        route_after_manager,
+        {
+            "planner": "planner",
+            "buyer": "buyer",
+            "end": END
+        }
+    )
+    
+    # 3. Planner -> DataAgent (luôn luôn)
+    graph.add_edge("planner", "data_agent")
+    
+    # 4. DataAgent -> Buyer (luôn luôn)
+    graph.add_edge("data_agent", "buyer")
+    
+    # 5. Buyer -> (conditional) Manager/END
+    graph.add_conditional_edges(
+        "buyer",
+        route_after_buyer,
+        {
+            "manager": "manager",
+            "end": END
+        }
+    )
+    
+    return graph
+
+
+def compile_graph():
+    """
+    Compile graph thành executable workflow.
+    
+    Returns:
+        CompiledStateGraph có thể invoke với input state
+    """
+    graph = build_shopping_graph()
+    return graph.compile()
+
+
+# ==============================================================================
+# 4. HELPER FUNCTIONS - Các hàm tiện ích
+# ==============================================================================
+
+def create_initial_state(user_message: str) -> AgentState:
+    """
+    Tạo state ban đầu từ tin nhắn người dùng.
+    
+    Args:
+        user_message: Tin nhắn đầu vào của người dùng
+        
+    Returns:
+        AgentState đã được khởi tạo
+    """
+    return {
+        "messages": [HumanMessage(content=user_message)],
+        "user_request": user_message,
+        "plan": None,
+        "product_list": None,
+        "final_report": None,
+        "critique": None,
+        "next_agent_to_call": None
+    }
+
+
+def run_shopping_assistant(user_message: str) -> str:
+    """
+    Hàm tiện ích để chạy toàn bộ workflow với một tin nhắn.
+    
+    Args:
+        user_message: Tin nhắn của người dùng
+        
+    Returns:
+        Nội dung response cuối cùng
+    """
+    # Compile graph
+    app = compile_graph()
+    
+    # Tạo initial state
+    initial_state = create_initial_state(user_message)
+    
+    # Invoke graph
+    final_state = app.invoke(initial_state)
+    
+    # Lấy response cuối cùng
+    if final_state.get("messages"):
+        last_message = final_state["messages"][-1]
+        return last_message.content if hasattr(last_message, 'content') else str(last_message)
+    
+    return "Xin lỗi, đã có lỗi xảy ra trong quá trình xử lý."
+
+
+# ==============================================================================
+# 5. EXPORTS
+# ==============================================================================
+
+# Export compiled graph để sử dụng trong API
+shopping_graph = compile_graph()
+
+__all__ = [
+    "shopping_graph",
+    "build_shopping_graph", 
+    "compile_graph",
+    "create_initial_state",
+    "run_shopping_assistant",
+    "manager_node"
+]
