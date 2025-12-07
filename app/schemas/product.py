@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, validator, HttpUrl
 from decimal import Decimal
 from datetime import datetime, timezone
 
-class ProductSchema(BaseModel):
+class ProductRuntime(BaseModel):
     """
     Schema chuẩn hóa cho sản phẩm từ MỌI nguồn (eBay API, Tiki crawl, Shopee crawl...)
     Đây là contract chung mà DataAgent phải tuân thủ.
@@ -86,3 +86,7 @@ class ProductSchema(BaseModel):
     
     def __repr__(self):
         return f"[{self.source}] {self.name} - {self.price_vnd:,.0f} VND"
+
+
+# Alias để tương thích với code cũ
+ProductRuntime = ProductSchema

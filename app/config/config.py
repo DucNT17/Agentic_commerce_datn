@@ -12,7 +12,8 @@ class LLMConfig(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        case_sensitive=False
+        case_sensitive=False,
+        extra="ignore"  # Bỏ qua các biến môi trường không được định nghĩa trong class
     )
     
     # OpenAI Configuration
