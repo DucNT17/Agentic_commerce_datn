@@ -1,46 +1,83 @@
 # app/graph/state.py
+"""
+Định nghĩa State cho hệ thống Multi-Agent Shopping Assistant.
+
+AgentState là "bảng trắng" (whiteboard) chung được chia sẻ giữa tất cả các agents.
+Mỗi agent đọc dữ liệu cần thiết từ state và ghi kết quả của mình vào state.
+"""
 
 from typing import List, TypedDict, Annotated, Optional, Dict, Any
 from langchain_core.messages import BaseMessage
 import operator
 from app.schemas.product import ProductRuntime
 
-# --- Định nghĩa Trạng thái Chính của Đồ thị ---
+
 class AgentState(TypedDict):
     """
     Trạng thái toàn cục (Global State) của hệ thống Agentic AI Hỗ trợ Mua sắm.
     
     Nó đóng vai trò là "bộ nhớ chung" hay "bảng trắng" (whiteboard) 
     được chia sẻ và cập nhật bởi tất cả các agent (nodes) trong đồ thị.
+    
+    Attributes:
+        messages: Lịch sử hội thoại (operator.add để nối thêm, không ghi đè)
+        user_request: Yêu cầu gốc của người dùng
+        plan: Kế hoạch từ PlannerAgent
+        product_list: Danh sách sản phẩm từ DataAgent
+        final_report: Báo cáo cuối cùng từ BuyerAgent
+        report_generated: Flag đánh dấu đã tạo báo cáo lần đầu
+        critique: Ý kiến phản biện từ CriticAgent (tùy chọn)
+        next_agent_to_call: Agent tiếp theo cần gọi (dùng cho Manager)
+        next_agent: Agent tiếp theo (dùng cho routing sau Buyer)
+        previous_agent: Agent vừa xử lý xong (để debug/tracking)
     """
 
-    # 1. Quản lý hội thoại chung
-    # messages sẽ lưu trữ toàn bộ lịch sử chat (input của user và output của agent)
+    # =========================================================================
+    # 1. QUẢN LÝ HỘI THOẠI
+    # =========================================================================
+    
+    # Lịch sử chat (input của user và output của agent)
     # operator.add đảm bảo các tin nhắn mới được NỐI vào list, thay vì GHI ĐÈ.
     messages: Annotated[List[BaseMessage], operator.add]
 
-    # 2. Input gốc của người dùng
-    # Lưu trữ yêu cầu bằng ngôn ngữ tự nhiên cuối cùng của người dùng
+    # =========================================================================
+    # 2. INPUT NGƯỜI DÙNG
+    # =========================================================================
+    
+    # Yêu cầu bằng ngôn ngữ tự nhiên cuối cùng của người dùng
     user_request: str
 
-    # 3. Kết quả từ PlannerAgent (Agent Lập Kế Hoạch)
-    # Bản kế hoạch chi tiết (dạng dict) mà DataAgent sẽ sử dụng
+    # =========================================================================
+    # 3. KẾT QUẢ TỪ CÁC AGENTS
+    # =========================================================================
+    
+    # Từ PlannerAgent: Bản kế hoạch chi tiết (dạng dict)
     plan: Optional[Dict[str, Any]]
-
-    # 4. Kết quả từ DataAgent (Agent Thu Thập Dữ Liệu)
-    # Danh sách các đối tượng sản phẩm (từ class Product) đã được chuẩn hóa
+    
+    # Từ DataAgent: Danh sách sản phẩm đã được chuẩn hóa
     product_list: Optional[List[ProductRuntime]]
-
-    # 5. Kết quả từ BuyerAgent (Agent Hỗ Trợ Mua Sắm)
-    # Báo cáo cuối cùng (dạng Markdown) để trả về cho người dùng
+    
+    # Từ BuyerAgent: Báo cáo cuối cùng (dạng Markdown)
     final_report: Optional[str]
+    
+    # Flag: Đã tạo báo cáo lần đầu chưa?
+    # Quan trọng để BuyerAgent biết xử lý theo mode nào (initial vs follow-up)
+    report_generated: Optional[bool]
 
-    # 6. (Tùy chọn) Kết quả từ CriticAgent (Agent Phản Biện)
-    # Lưu trữ các ý kiến phản biện hoặc yêu cầu sửa đổi
-    # Ví dụ: "Kế hoạch thiếu thông số GPU", "Báo cáo so sánh chưa khách quan"
+    # =========================================================================
+    # 4. ĐIỀU HƯỚNG VÀ TRACKING
+    # =========================================================================
+    
+    # Từ CriticAgent (tùy chọn): Ý kiến phản biện hoặc yêu cầu sửa đổi
     critique: Optional[str]
-
-    # 7. (Tùy chọn) Trường điều hướng
-    # Giúp node "Orchestrator/Supervisor" quyết định bước tiếp theo một cách rõ ràng
-    # Ví dụ: 'call_planner', 'call_data_agent', 'call_buyer', 'call_critic'
+    
+    # Dùng cho Manager node: Quyết định agent tiếp theo
+    # Ví dụ: 'planner', 'buyer', 'end'
     next_agent_to_call: Optional[str]
+    
+    # Dùng cho routing sau Buyer: Chuyển về manager nếu cần
+    # Ví dụ: 'manager' (khi user yêu cầu tìm kiếm mới)
+    next_agent: Optional[str]
+    
+    # Tracking: Agent vừa xử lý xong (để debug)
+    previous_agent: Optional[str]
