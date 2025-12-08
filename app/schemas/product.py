@@ -86,7 +86,3 @@ class ProductRuntime(BaseModel):
     
     def __repr__(self):
         return f"[{self.source}] {self.name} - {self.price_vnd:,.0f} VND"
-
-
-# Alias để tương thích với code cũ
-ProductRuntime = ProductSchema

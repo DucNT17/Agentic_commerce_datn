@@ -38,6 +38,7 @@ def data_node(state: AgentState) -> Dict[str, Any]:
         "min_price": plan.get("min_price"),
         "max_price": plan.get("max_price"),
         "brand": plan.get("brand"),
+        "name_keywords": plan.get("name_keywords"),  # THÊM DÒNG NÀY - Fix bug thiếu name_keywords
         "spec_keywords": plan.get("spec_keywords")
     }
 

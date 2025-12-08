@@ -26,7 +26,11 @@ class ShoppingPlan(BaseModel):
         None, description="Giá cao nhất (VND). Ví dụ: 'trên 15 triệu' -> min_price=15000000."
     )
     brand: Optional[str] = Field(
-        None, description="Thương hiệu cụ thể người dùng yêu cầu (ví dụ: 'Apple', 'Dell')."
+        None, description="Thương hiệu cụ thể người dùng yêu cầu (ví dụ: 'Apple', 'Dell'). LƯU Ý: iPhone/iPad/MacBook -> Apple, Galaxy -> Samsung."
+    )
+    name_keywords: List[str] = Field(
+        default_factory=list, 
+        description="Từ khóa tìm kiếm trong TÊN sản phẩm, ví dụ: ['iPhone 15', 'Pro Max'] hoặc ['Galaxy S24']. Dùng khi người dùng đề cập đến tên dòng sản phẩm cụ thể."
     )
     spec_keywords: List[str] = Field(
         default_factory=list, 
@@ -105,12 +109,45 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
 - **Lưu ý**: Nếu không có thông tin về giá, để cả hai trường là `None`
 
 ### 3. `brand` (Thương hiệu)
-- **Cách trích xuất**: Lấy tên thương hiệu chính xác như người dùng đề cập
-- **Chuẩn hóa**: Giữ nguyên cách viết của người dùng (có thể có hoa thường, nhưng nên chuẩn hóa về dạng phổ biến)
-- **Ví dụ**: "Apple", "Samsung", "Dell", "HP", "Lenovo", "Asus", "Xiaomi", "Oppo", "Vivo"
+- **Cách trích xuất**: Lấy tên THƯƠNG HIỆU (không phải tên dòng sản phẩm)
+- **QUAN TRỌNG - Mapping dòng sản phẩm → thương hiệu**:
+  - "iPhone" → brand: "Apple" (iPhone là dòng điện thoại của Apple)
+  - "iPad" → brand: "Apple"
+  - "MacBook" → brand: "Apple"
+  - "Galaxy" → brand: "Samsung" (Galaxy là dòng điện thoại của Samsung)
+  - "ThinkPad" → brand: "Lenovo"
+  - "Redmi" → brand: "Xiaomi"
+  - "Poco" → brand: "Xiaomi"
+  - "ROG" → brand: "Asus"
+  - "ZenBook" → brand: "Asus"
+  - "Inspiron", "XPS", "Latitude" → brand: "Dell"
+  - "Pavilion", "Envy", "Spectre" → brand: "HP"
+- **Chuẩn hóa**: Luôn viết hoa chữ cái đầu (Apple, Samsung, Dell, HP, Lenovo, Asus, Xiaomi, Oppo, Vivo)
+- **Ví dụ**:
+  - "Tìm iPhone 15" → `brand: "Apple"` (KHÔNG phải "iPhone")
+  - "Điện thoại Samsung Galaxy S24" → `brand: "Samsung"`
+  - "Laptop Dell XPS" → `brand: "Dell"`
 - **Lưu ý**: Nếu không có thương hiệu cụ thể, để `None`
 
-### 4. `spec_keywords` (Từ khóa thông số kỹ thuật)
+### 4. `name_keywords` (Từ khóa tên dòng sản phẩm)
+- **Định nghĩa**: Từ khóa để tìm kiếm trong TÊN sản phẩm, đặc biệt là tên dòng sản phẩm
+- **Khi nào sử dụng**: Khi người dùng đề cập đến tên dòng sản phẩm cụ thể (không phải thương hiệu)
+- **Ví dụ các dòng sản phẩm**:
+  - Apple: "iPhone 15", "iPhone Pro Max", "iPad Pro", "MacBook Air"
+  - Samsung: "Galaxy S24", "Galaxy Z Fold", "Galaxy Tab"
+  - Xiaomi: "Redmi Note 13", "Poco X6"
+  - Dell: "XPS 13", "Inspiron", "Latitude"
+  - Lenovo: "ThinkPad X1", "IdeaPad", "Legion"
+- **Cách trích xuất**:
+  - "Tìm iPhone 15 Pro Max" → `name_keywords: ["iPhone 15", "Pro Max"]`
+  - "Điện thoại Galaxy S24 Ultra" → `name_keywords: ["Galaxy S24", "Ultra"]`
+  - "MacBook Pro M3" → `name_keywords: ["MacBook Pro", "M3"]`
+- **LƯU Ý QUAN TRỌNG**: 
+  - Đây là TÊN DÒNG SẢN PHẨM, KHÔNG phải thương hiệu
+  - Kết hợp với `brand` để tìm chính xác hơn
+  - Ví dụ: "iPhone 15" → `brand: "Apple"`, `name_keywords: ["iPhone 15"]`
+
+### 5. `spec_keywords` (Từ khóa thông số kỹ thuật)
 - **Định nghĩa**: Các từ khóa CỤ THỂ về thông số kỹ thuật, phần cứng, cấu hình
 - **Bao gồm**:
   - CPU/Processor: "M3 Pro", "Intel i7", "Snapdragon 8 Gen 3", "Apple M2"
@@ -125,7 +162,7 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
   - Input: "Laptop có RTX 4060, 16GB RAM, pin 5000mAh"
   - Output: `spec_keywords: ["RTX 4060", "16GB RAM", "pin 5000mAh"]`
 
-### 5. `general_keywords` (Từ khóa chung về mục đích/tính chất)
+### 6. `general_keywords` (Từ khóa chung về mục đích/tính chất)
 - **Định nghĩa**: Các từ khóa về mục đích sử dụng, tính chất, đặc điểm chung của sản phẩm
 - **Bao gồm**:
   - Mục đích sử dụng: "gaming", "văn phòng", "học tập", "đồ họa", "streaming"
@@ -149,26 +186,43 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
     "min_price": null,
     "max_price": 25000000,
     "brand": null,
+    "name_keywords": [],
     "spec_keywords": ["RTX 4060"],
     "general_keywords": []
   }}
   ```
 
 **Ví dụ 2:**
-- Input: "Điện thoại Apple, pin 5000mAh, chụp ảnh đẹp, khoảng 20 triệu"
+- Input: "Tìm điện thoại iPhone 15 Pro Max"
+- Output:
+  ```json
+  {{
+    "category": "Điện thoại Smartphone",
+    "min_price": null,
+    "max_price": null,
+    "brand": "Apple",
+    "name_keywords": ["iPhone 15", "Pro Max"],
+    "spec_keywords": [],
+    "general_keywords": []
+  }}
+  ```
+
+**Ví dụ 3:**
+- Input: "Điện thoại Samsung Galaxy S24, chụp ảnh đẹp, khoảng 20 triệu"
 - Output:
   ```json
   {{
     "category": "Điện thoại Smartphone",
     "min_price": 19000000,
     "max_price": 21000000,
-    "brand": "Apple",
-    "spec_keywords": ["pin 5000mAh"],
+    "brand": "Samsung",
+    "name_keywords": ["Galaxy S24"],
+    "spec_keywords": [],
     "general_keywords": ["chụp ảnh đẹp"]
   }}
   ```
 
-**Ví dụ 3:**
+**Ví dụ 4:**
 - Input: "Tìm laptop văn phòng"
 - Output:
   ```json
@@ -177,6 +231,7 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
     "min_price": null,
     "max_price": null,
     "brand": null,
+    "name_keywords": [],
     "spec_keywords": [],
     "general_keywords": ["văn phòng"]
   }}

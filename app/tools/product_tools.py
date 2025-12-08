@@ -31,6 +31,7 @@ class LocalSearchInput(BaseModel):
     min_price: Optional[int] = Field(None, description="Giá thấp nhất (VND)")
     max_price: Optional[int] = Field(None, description="Giá cao nhất (VND)")
     brand: Optional[str] = Field(None, description="Thương hiệu sản phẩm, ví dụ: 'Dell', 'Apple'")
+    name_keywords: Optional[List[str]] = Field(None, description="Từ khóa tìm kiếm trong TÊN sản phẩm, ví dụ: 'iPhone 15', 'Galaxy S24', 'MacBook Pro'. Dùng khi người dùng đề cập đến tên dòng sản phẩm cụ thể.")
     spec_keywords: Optional[List[str]] = Field(None, description="Danh sách từ khóa thông số, ví dụ: 'RTX 4060', '16GB RAM'")
 
 class EbaySearchInput(BaseModel):
@@ -82,6 +83,7 @@ def query_local_database_tool(
     min_price: Optional[int] = None,
     max_price: Optional[int] = None,
     brand: Optional[str] = None,
+    name_keywords: Optional[List[str]] = None,
     spec_keywords: Optional[List[str]] = None
 ) -> str:
     """
@@ -92,12 +94,14 @@ def query_local_database_tool(
     - category: Danh mục sản phẩm (case-insensitive, partial match)
     - min_price/max_price: Khoảng giá (VND)
     - brand: Thương hiệu (case-insensitive, partial match)
+    - name_keywords: Từ khóa trong TÊN sản phẩm (ví dụ: 'iPhone 15', 'Galaxy S24') - tìm sản phẩm có tên chứa TẤT CẢ keywords (AND logic)
     - spec_keywords: Tìm kiếm trong thông số kỹ thuật (JSONB) - tìm sản phẩm chứa BẤT KỲ keyword nào (OR logic)
     """
     print(f"--- TOOL: Bắt đầu tìm kiếm CSDL nội bộ...")
     print(f"  - Category: {category}")
     print(f"  - Price range: {min_price} - {max_price} VND")
     print(f"  - Brand: {brand}")
+    print(f"  - Name keywords: {name_keywords}")
     print(f"  - Spec keywords: {spec_keywords}")
     
     db: Session = SessionLocal()
@@ -142,6 +146,14 @@ def query_local_database_tool(
             if brand:
                 query = query.filter(ProductDBModel.brand.ilike(f"%{brand}%"))
         
+        # Filter theo name_keywords (tìm trong TÊN sản phẩm)
+        # Sử dụng AND logic: sản phẩm phải chứa TẤT CẢ các keywords trong tên
+        if name_keywords:
+            valid_name_keywords = [kw.strip() for kw in name_keywords if kw and kw.strip()]
+            if valid_name_keywords:
+                for keyword in valid_name_keywords:
+                    query = query.filter(ProductDBModel.name.ilike(f"%{keyword}%"))
+        
         # Tìm kiếm trong specifications (JSONB)
         # Lọc bỏ các keyword rỗng và None
         if spec_keywords:
@@ -165,10 +177,11 @@ def query_local_database_tool(
                 if spec_conditions:
                     query = query.filter(or_(*spec_conditions))
         
-        # Sắp xếp: ưu tiên rating cao, sau đó giá thấp
+        # Sắp xếp: ưu tiên rating cao, sau đó giá cao -> thấp 
+        # (để hiển thị sản phẩm cao cấp hơn trước khi người dùng tìm "dưới X triệu")
         query = query.order_by(
             ProductDBModel.rating_score.desc().nulls_last(),
-            ProductDBModel.price.asc()
+            ProductDBModel.price.desc()
         )
         
         # Giới hạn số lượng kết quả
