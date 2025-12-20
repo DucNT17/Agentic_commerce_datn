@@ -7,16 +7,16 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.orm import Session
 
-from models.base import get_db
-from models.user import User
-from schemas.auth import (
+from app.models.base import get_db
+from app.models.user import User
+from app.schemas.auth import (
     UserCreate, 
     UserLogin, 
     Token, 
     UserResponse, 
     GuestSessionResponse
 )
-from api.deps import (
+from app.api.deps import (
     get_password_hash, 
     verify_password, 
     create_access_token,

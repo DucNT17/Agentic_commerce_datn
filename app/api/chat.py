@@ -10,12 +10,12 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from langchain_core.messages import HumanMessage, AIMessage
 
-from models.base import get_db
-from models.user import User
-from models.chat import Chat
-from models.message import Message
-from models.document import Document
-from schemas.chat import (
+from app.models.base import get_db
+from app.models.user import User
+from app.models.chat import Chat
+from app.models.message import Message
+from app.models.document import Document
+from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
     ChatWithMessages,
@@ -24,10 +24,10 @@ from schemas.chat import (
     VoteCreate,
     VoteResponse
 )
-from api.deps import get_current_user, get_current_user_optional
+from app.api.deps import get_current_user, get_current_user_optional
 
 # Import LangGraph workflow
-from graph.workflow import shopping_graph
+from app.graph.workflow import shopping_graph
 
 router = APIRouter()
 

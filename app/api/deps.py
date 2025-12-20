@@ -12,9 +12,9 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
-from models.base import get_db
-from models.user import User
-from schemas.auth import TokenData
+from app.models.base import get_db
+from app.models.user import User
+from app.schemas.auth import TokenData
 
 # =============================================================================
 # Configuration

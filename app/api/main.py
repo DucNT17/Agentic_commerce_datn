@@ -6,11 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from config import settings
+from app.config import settings
 
 # Import routers
-from api.auth import router as auth_router
-from api.chat import router as chat_router
+from app.api.auth import router as auth_router
+from app.api.chat import router as chat_router
 
 # Create FastAPI app
 app = FastAPI(

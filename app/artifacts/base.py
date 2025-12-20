@@ -7,7 +7,7 @@ from uuid import UUID
 import uuid
 
 from sqlalchemy.orm import Session
-from models.document import Document
+from app.models.document import Document
 
 
 class ArtifactGenerator(ABC):
