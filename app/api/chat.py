@@ -82,6 +82,7 @@ async def stream_langgraph_response(
     # Stream events
     full_response = ""
     artifact_id = None
+    message_id = str(uuid.uuid4())
     
     try:
         # Run synchronously for now (LangGraph async support varies)
@@ -93,11 +94,17 @@ async def stream_langgraph_response(
             if hasattr(last_msg, 'content'):
                 full_response = last_msg.content
         
-        # Stream the response in chunks
+        # Send text-start event
+        yield f"data: {json.dumps({'type': 'text-start', 'id': message_id})}\n\n"
+        
+        # Stream the response in chunks using new format
         chunk_size = 50
         for i in range(0, len(full_response), chunk_size):
             chunk = full_response[i:i+chunk_size]
-            yield f"data: {json.dumps({'type': 'text-delta', 'textDelta': chunk})}\n\n"
+            yield f"data: {json.dumps({'type': 'text-delta', 'id': message_id, 'delta': chunk})}\n\n"
+        
+        # Send text-end event
+        yield f"data: {json.dumps({'type': 'text-end', 'id': message_id})}\n\n"
         
         # Check if we should create an artifact (product report)
         if final_state.get("final_report") and final_state.get("product_list"):
@@ -132,10 +139,13 @@ async def stream_langgraph_response(
         db.add(assistant_msg)
         db.commit()
         
-        # Finish event
-        yield f"data: {json.dumps({'type': 'finish', 'finishReason': 'stop'})}\n\n"
+        # Finish event with usage info
+        yield f"data: {json.dumps({'type': 'finish', 'finishReason': 'stop', 'usage': {'inputTokens': {'total': 0}, 'outputTokens': {'total': len(full_response)}}})}\n\n"
         
     except Exception as e:
+        import traceback
+        error_detail = traceback.format_exc()
+        print(f"[CHAT ERROR] {error_detail}")
         error_msg = f"Lỗi xử lý: {str(e)}"
         yield f"data: {json.dumps({'type': 'error', 'error': error_msg})}\n\n"
         yield f"data: {json.dumps({'type': 'finish', 'finishReason': 'error'})}\n\n"
@@ -159,10 +169,40 @@ async def chat_endpoint(
     chat = None
     
     if request.id:
-        # Existing chat
+        # Try to find existing chat
         chat = db.query(Chat).filter(Chat.id == request.id).first()
         if not chat:
-            raise HTTPException(status_code=404, detail="Chat not found")
+            # Chat not found - create new chat with provided ID
+            # This handles the case when ChatSDK generates a UUID on frontend
+            if current_user:
+                # Check guest limit
+                if current_user.is_guest and current_user.guest_chat_count >= 3:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Bạn đã sử dụng hết 3 lượt chat miễn phí. Vui lòng đăng ký để tiếp tục."
+                    )
+                
+                # Create new chat with the provided ID
+                chat = Chat(
+                    id=request.id,
+                    user_id=current_user.id,
+                    title=generate_chat_title(request.messages[0].content) if request.messages else "New Chat"
+                )
+                db.add(chat)
+                
+                # Increment guest counter
+                if current_user.is_guest:
+                    current_user.guest_chat_count += 1
+                
+                db.commit()
+                db.refresh(chat)
+            else:
+                # Anonymous chat (not saved)
+                chat = Chat(
+                    id=request.id,
+                    user_id=None,
+                    title="Guest Chat"
+                )
     else:
         # New chat
         if current_user:

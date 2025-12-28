@@ -98,7 +98,7 @@ async def login(
     
     access_token = create_access_token(user_id=user.id, is_guest=False)
     
-    return Token(access_token=access_token, token_type="bearer")
+    return Token(access_token=access_token, token_type="bearer", user_id=str(user.id))
 
 
 # =============================================================================
@@ -162,6 +162,7 @@ async def create_guest_session(
         return GuestSessionResponse(
             access_token=access_token,
             token_type="bearer",
+            user_id=str(existing_guest.id),
             is_guest=True,
             chats_remaining=existing_guest.chats_remaining,
             message=f"Welcome back! You have {existing_guest.chats_remaining} free chats remaining."
@@ -197,6 +198,7 @@ async def create_guest_session(
     return GuestSessionResponse(
         access_token=access_token,
         token_type="bearer",
+        user_id=str(guest_id),
         is_guest=True,
         chats_remaining=3,
         message="Guest session created. You have 3 free chats."

@@ -31,6 +31,7 @@ class Token(BaseModel):
     """JWT Token response"""
     access_token: str
     token_type: str = "bearer"
+    user_id: str  # UUID as string for frontend compatibility
     expires_in: int = 86400  # 24 hours in seconds
 
 
@@ -56,6 +57,7 @@ class GuestSessionResponse(BaseModel):
     """Guest session creation response"""
     access_token: str
     token_type: str = "bearer"
+    user_id: str  # UUID as string for frontend compatibility
     is_guest: bool = True
     chats_remaining: int = 3
     message: str = "Guest session created. You have 3 free chats."
