@@ -1,54 +1,119 @@
-# E-Commerce Agentic AI System
+# 🛍️ E-Commerce Agentic AI System
 
-Hệ thống trợ lý mua sắm tự chủ cho sản phẩm điện tử sử dụng AI Agent và LangGraph.
+> Hệ thống trợ lý mua sắm tự chủ cho sản phẩm điện tử sử dụng kiến trúc Multi-Agent AI và LangGraph
+
+![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.121+-green.svg)
+![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.0+-purple.svg)
+![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 ## 📋 Tổng quan
 
-Dự án này là một hệ thống AI Agent thông minh giúp người dùng tìm kiếm, so sánh và đưa ra quyết định mua sắm sản phẩm điện tử. Hệ thống sử dụng kiến trúc multi-agent với LangGraph để xử lý các tác vụ phức tạp.
+Dự án **Đồ án tốt nghiệp (ĐATN)** là một hệ thống AI Agent thông minh giúp người dùng tìm kiếm, so sánh và đưa ra quyết định mua sắm sản phẩm điện tử. Hệ thống sử dụng kiến trúc **Multi-Agent** với LangGraph để xử lý các tác vụ phức tạp, tích hợp nhiều nguồn dữ liệu từ cơ sở dữ liệu nội bộ (Tiki) và API bên ngoài (eBay).
 
-## 🏗️ Kiến trúc
+### � Mục tiêu
 
-Dự án được chia thành 2 phần chính:
+-   Hỗ trợ người dùng tìm kiếm sản phẩm điện tử thông minh
+-   So sánh và phân tích sản phẩm từ nhiều nguồn
+-   Đưa ra gợi ý mua sắm dựa trên nhu cầu người dùng
+-   Trả lời các câu hỏi follow-up về sản phẩm
 
-### Backend (`/app`)
-- **Framework**: FastAPI
-- **AI Framework**: LangChain, LangGraph
-- **Database**: PostgreSQL với SQLAlchemy
-- **Migration**: Alembic
-- **Package Manager**: uv
+## 🏗️ Kiến trúc hệ thống
 
-### Frontend (`/ui`)
-- **Framework**: Next.js 15 (App Router)
-- **AI SDK**: Vercel AI SDK
-- **UI**: shadcn/ui + Tailwind CSS
-- **Authentication**: NextAuth.js (Auth.js)
-- **Package Manager**: pnpm
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                         Frontend (Next.js 16)                   │
+│                    Chat Interface + Artifacts                   │
+└─────────────────────────────────────────────────────────────────┘
+                                  │ SSE Streaming
+                                  ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                         Backend (FastAPI)                       │
+│                                                                 │
+│  ┌─────────────┐    ┌──────────────┐    ┌──────────────────┐  │
+│  │   Planner   │───▶│  Data Agent  │───▶│   Buyer Agent    │  │
+│  │    Agent    │    │              │    │                  │  │
+│  └─────────────┘    └──────────────┘    └──────────────────┘  │
+│         │                  │                    │              │
+│         ▼                  ▼                    ▼              │
+│  ┌─────────────────────────────────────────────────────────┐   │
+│  │                   LangGraph Workflow                    │   │
+│  └─────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+                            │                │
+              ┌─────────────┴────┐     ┌─────┴─────────────┐
+              ▼                  ▼     ▼                   ▼
+     ┌────────────────┐  ┌────────────────┐  ┌────────────────────┐
+     │  Local DB      │  │   eBay API     │  │   Google Gemini    │
+     │  (PostgreSQL)  │  │                │  │       LLM          │
+     └────────────────┘  └────────────────┘  └────────────────────┘
+```
+
+### Kiến trúc Multi-Agent
+
+| Agent             | Vai trò              | Mô tả                                                                               |
+| ----------------- | -------------------- | ----------------------------------------------------------------------------------- |
+| **Planner Agent** | 📋 Lập kế hoạch      | Phân tích yêu cầu người dùng, tạo `ShoppingPlan` với category, giá, brand, keywords |
+| **Data Agent**    | 📊 Thu thập dữ liệu  | Thực thi kế hoạch, gọi Local DB và eBay API để lấy sản phẩm                         |
+| **Buyer Agent**   | 🛒 Phân tích & Gợi ý | So sánh sản phẩm, tạo báo cáo, trả lời câu hỏi follow-up                            |
 
 ## ✨ Tính năng chính
 
+### Backend (`/app`)
+
+-   🤖 **Multi-Agent System**: 3 agents chuyên biệt với LangGraph workflow
+-   🔗 **Dual Data Sources**: Tích hợp Local Database (Tiki) + eBay Browse API
+-   🧠 **Google Gemini LLM**: Sử dụng Gemini cho reasoning và generation
+-   📊 **Structured Output**: Pydantic models với `with_structured_output()`
+-   🔄 **State Management**: LangGraph state management với `AgentState`
+-   📝 **Category Support**: Hỗ trợ các danh mục: Smartphone, Laptop, Laptop Gaming
+
+### Frontend (`/ui`)
+
+-   💬 **Chat Interface**: Giao diện chat AI trực quan (dựa trên Vercel AI Chatbot)
+-   🎨 **Artifacts**: Hiển thị code, hình ảnh, documents, reports
+-   🔐 **Authentication**: Đăng nhập, đăng ký và guest mode với NextAuth.js
+-   📱 **Responsive Design**: Giao diện responsive, mobile-friendly
+-   🌙 **Dark/Light Mode**: Hỗ trợ theme switching
+-   ⚡ **SSE Streaming**: Real-time streaming responses
+
+## 🛠️ Công nghệ sử dụng
+
 ### Backend
-- 🤖 **Multi-Agent System**: Hệ thống agent với các vai trò:
-  - Planner Agent: Lập kế hoạch tìm kiếm
-  - Data Agent: Thu thập dữ liệu sản phẩm
-  - Buyer Agent: Hỗ trợ quyết định mua sắm
-- 🔗 **API Integration**: Tích hợp với eBay API
-- 📊 **Database Management**: Quản lý sản phẩm và người dùng
-- 🔄 **State Management**: LangGraph state management
+
+| Công nghệ              | Phiên bản | Mô tả                     |
+| ---------------------- | --------- | ------------------------- |
+| Python                 | ≥3.11     | Ngôn ngữ chính            |
+| FastAPI                | ≥0.121    | Web framework             |
+| LangChain              | ≥1.0      | AI/LLM framework          |
+| LangGraph              | ≥1.0      | Multi-agent orchestration |
+| LangChain Google GenAI | ≥2.0      | Google Gemini integration |
+| SQLAlchemy             | ≥1.4      | ORM                       |
+| PostgreSQL             | -         | Database                  |
+| Alembic                | ≥1.17     | Database migrations       |
+| uv                     | -         | Package manager           |
 
 ### Frontend
-- 💬 **Chat Interface**: Giao diện chat trực quan với AI
-- 🎨 **Artifacts**: Hỗ trợ hiển thị code, hình ảnh, documents
-- 🔐 **Authentication**: Đăng nhập/đăng ký và guest mode
-- 📱 **Responsive**: Giao diện responsive, hỗ trợ mobile
-- 🌙 **Dark Mode**: Hỗ trợ dark/light theme
 
-## 🚀 Cài đặt
+| Công nghệ    | Phiên bản | Mô tả                        |
+| ------------ | --------- | ---------------------------- |
+| Next.js      | 16.x      | React framework (App Router) |
+| React        | 19.x      | UI library                   |
+| TypeScript   | 5.x       | Type-safe JavaScript         |
+| Tailwind CSS | 4.x       | Styling                      |
+| shadcn/ui    | -         | UI components                |
+| NextAuth.js  | 5.0-beta  | Authentication               |
+| pnpm         | 9.12      | Package manager              |
 
-### Yêu cầu
-- Python >= 3.11
-- Node.js >= 18
-- PostgreSQL
-- pnpm (hoặc npm/yarn)
+## 🚀 Cài đặt và Chạy
+
+### Yêu cầu hệ thống
+
+-   Python ≥ 3.11
+-   Node.js ≥ 18
+-   PostgreSQL
+-   pnpm (hoặc npm/yarn)
 
 ### Backend Setup
 
@@ -61,17 +126,18 @@ uv sync
 # Hoặc với pip
 pip install -r requirements.txt
 
-# Tạo file .env từ env.example
+# Tạo file .env từ template
 cp env.example .env
-# Điền các biến môi trường cần thiết
+# Điền các biến môi trường cần thiết (xem bên dưới)
 
 # Chạy migrations
 alembic upgrade head
 
 # Chạy server
-uvicorn api.main:app --reload
-# Hoặc
-python -m uvicorn api.main:app --reload
+uvicorn api.main:app --reload --port 8000
+
+# Hoặc chạy với Streamlit UI
+streamlit run streamlit_app.py
 ```
 
 ### Frontend Setup
@@ -97,65 +163,96 @@ pnpm dev
 
 ```
 DATN/
-├── app/                    # Backend Python
-│   ├── api/                # FastAPI routes
-│   ├── agents/             # AI Agents
-│   ├── graph/              # LangGraph state & graph
-│   ├── models/             # SQLAlchemy models
-│   ├── schemas/            # Pydantic schemas
-│   ├── services/           # Business logic
-│   ├── migration/           # Alembic migrations
-│   └── tests/              # Unit tests
+├── app/                        # Backend Python
+│   ├── agents/                 # AI Agents
+│   │   ├── planner_agent.py    # Lập kế hoạch tìm kiếm
+│   │   ├── data_agent.py       # Thu thập dữ liệu
+│   │   └── buyer_agent.py      # Phân tích & gợi ý
+│   ├── api/                    # FastAPI routes
+│   ├── graph/                  # LangGraph
+│   │   ├── state.py            # AgentState definition
+│   │   └── workflow.py         # Graph workflow
+│   ├── tools/                  # Agent tools
+│   │   └── product_tools.py    # Local DB & eBay tools
+│   ├── services/               # Business logic
+│   │   └── ebay_service.py     # eBay API integration
+│   ├── models/                 # SQLAlchemy models
+│   ├── schemas/                # Pydantic schemas
+│   ├── config/                 # Configuration
+│   ├── migration/              # Alembic migrations
+│   ├── data/                   # CSV data files
+│   └── tests/                  # Unit tests
 │
-└── ui/                     # Frontend Next.js
-    ├── app/                # Next.js app directory
-    ├── components/         # React components
-    ├── lib/                # Utilities & helpers
-    └── tests/              # E2E tests
+├── ui/                         # Frontend Next.js
+│   ├── app/                    # Next.js app directory
+│   ├── components/             # React components
+│   ├── lib/                    # Utilities & helpers
+│   ├── hooks/                  # Custom React hooks
+│   └── tests/                  # E2E tests (Playwright)
+│
+└── web_scapper/                # Data scraping tools
 ```
 
 ## 🔧 Biến môi trường
 
 ### Backend (`app/.env`)
+
 ```env
+# Database
 DATABASE_URL=postgresql://user:password@localhost:5432/dbname
-EBAY_ACCESS_TOKEN=your_ebay_token
-OPENAI_API_KEY=your_openai_key
+
+# LLM
+GOOGLE_API_KEY=your_google_api_key
+
+# eBay API (Production)
+EBAY_APP_ID=your_ebay_app_id
+EBAY_CERT_ID=your_ebay_cert_id
+EBAY_ACCESS_TOKEN=your_ebay_access_token
 ```
 
 ### Frontend (`ui/.env.local`)
+
 ```env
+# Database
 POSTGRES_URL=postgresql://user:password@localhost:5432/dbname
+
+# Authentication
 AUTH_SECRET=your_auth_secret
-AI_GATEWAY_API_KEY=your_ai_gateway_key
+
+# Backend API
+BACKEND_API_URL=http://localhost:8000
 ```
 
 ## 📚 API Documentation
 
 ### Backend API
-- Swagger UI: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
+
+-   **Swagger UI**: `http://localhost:8000/docs`
+-   **ReDoc**: `http://localhost:8000/redoc`
 
 ### Frontend
-- Development: `http://localhost:3000`
+
+-   **Development**: `http://localhost:3000`
 
 ## 🧪 Testing
 
 ### Backend
+
 ```bash
 cd app
 pytest
 ```
 
 ### Frontend
+
 ```bash
 cd ui
 pnpm test
 ```
 
-## 📝 Migration
+## � Hướng dẫn thêm
 
-Xem chi tiết trong [MIGRATION_GUIDE.md](app/MIGRATION_GUIDE.md)
+-   [Migration Guide](app/MIGRATION_GUIDE.md) - Hướng dẫn database migrations
 
 ## 🤝 Đóng góp
 
@@ -167,14 +264,15 @@ Xem chi tiết trong [MIGRATION_GUIDE.md](app/MIGRATION_GUIDE.md)
 
 ## 📄 License
 
-MIT License
+MIT License - xem [LICENSE](ui/LICENSE) để biết thêm chi tiết.
 
 ## 👤 Tác giả
 
-**Nguyen Tien Duc**
-- Email: tienducnguyen174@gmail.com
+**Nguyễn Tiến Đức**
+
+-   📧 Email: tienducnguyen174@gmail.com
+-   🎓 Đồ án tốt nghiệp - 2025
 
 ---
 
-⭐ Nếu dự án này hữu ích, hãy star repo này!
-
+⭐ **Nếu dự án này hữu ích, hãy star repo này!**
