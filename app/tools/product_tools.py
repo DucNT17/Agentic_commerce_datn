@@ -184,10 +184,10 @@ def query_local_database_tool(
             ProductDBModel.price.desc()
         )
         
-        # Giới hạn số lượng kết quả
-        db_results = query.limit(20).all()
+        # Giới hạn số lượng kết quả: 15 sản phẩm từ database
+        db_results = query.limit(15).all()
         
-        print(f"  - Tìm thấy {len(db_results)} sản phẩm")
+        print(f"  - Tìm thấy {len(db_results)} sản phẩm từ database")
         
         # Chuẩn hóa kết quả
         normalized_results = [nomalize_db_product(product) for product in db_results]
@@ -215,19 +215,20 @@ def query_ebay_api_tool(
     - keywords: Từ khóa tìm kiếm (bắt buộc)
     - min_price_usd/max_price_usd: Khoảng giá (USD)
     
-    Kết quả trả về đã được chuyển đổi sang VND để dễ so sánh.
+    Kết quả trả về bao gồm thông tin chi tiết: giá, thông số kỹ thuật (RAM, Storage, etc.), 
+    tình trạng sản phẩm, seller info.
     Lưu ý: Sản phẩm từ eBay thường có phí ship quốc tế và thời gian giao hàng lâu hơn.
     """
     import asyncio
     from app.services.ebay_service import ebay_service
     
-    print(f"--- TOOL: Bắt đầu tìm kiếm eBay API...")
+    print(f"--- TOOL: Bắt đầu tìm kiếm eBay API (với chi tiết)...")
     print(f"  - Keywords: {keywords}")
     print(f"  - Price range: {min_price_usd} - {max_price_usd} USD")
     
     # Kiểm tra service đã được cấu hình chưa
     if not ebay_service.is_configured:
-        error_msg = "eBay API chưa được cấu hình. Cần thêm EBAY_ACCESS_TOKEN hoặc EBAY_APP_ID + EBAY_CERT_ID vào file .env"
+        error_msg = "eBay API chưa được cấu hình. Cần thêm EBAY_APP_ID + EBAY_CERT_ID vào file .env"
         print(f"  - ERROR: {error_msg}")
         return json.dumps({"error": error_msg, "products": []}, ensure_ascii=False, indent=2)
     
@@ -235,15 +236,15 @@ def query_ebay_api_tool(
         # Chạy async function trong sync context
         loop = asyncio.get_event_loop()
         if loop.is_running():
-            # Nếu đang trong async context, tạo task
             import nest_asyncio
             nest_asyncio.apply()
         
-        result = asyncio.run(ebay_service.search_products(
+        # Sử dụng search_products_with_details để lấy thông số kỹ thuật
+        result = asyncio.run(ebay_service.search_products_with_details(
             keywords=keywords,
             min_price_usd=float(min_price_usd) if min_price_usd else None,
             max_price_usd=float(max_price_usd) if max_price_usd else None,
-            limit=20
+            limit=10 
         ))
         
         if "error" in result and result["error"]:
@@ -251,7 +252,7 @@ def query_ebay_api_tool(
             return json.dumps(result, cls=CustomJSONEncoder, ensure_ascii=False, indent=2)
         
         products = result.get("products", [])
-        print(f"  - Tìm thấy {len(products)} sản phẩm từ eBay")
+        print(f"  - Tìm thấy {len(products)} sản phẩm từ eBay (với chi tiết)")
         
         # Chuẩn hóa kết quả để phù hợp với format chung
         normalized_products = []
@@ -264,12 +265,12 @@ def query_ebay_api_tool(
                 "price_usd": p.get("price_usd"),
                 "url": p.get("item_web_url"),
                 "image_url": p.get("image_url"),
-                "category": p.get("category_name"),
+                "brand": p.get("brand"),
                 "condition": p.get("condition"),
+                "specifications": p.get("specifications", {}),
                 "location": p.get("location"),
-                "shipping_cost_usd": p.get("shipping_cost_usd"),
-                "seller_username": p.get("seller_username"),
-                "seller_feedback_percentage": p.get("seller_feedback_percentage")
+                "seller": p.get("seller", {}),
+                "shipping_options": p.get("shipping_options", [])
             })
         
         return json.dumps(normalized_products, cls=CustomJSONEncoder, ensure_ascii=False, indent=2)

@@ -346,7 +346,162 @@ class EbayService:
                 "products": [],
                 "total": 0
             }
+    
+    async def get_item_details(self, item_id: str, marketplace: str = "EBAY_US") -> Dict[str, Any]:
+        """
+        Lấy thông tin chi tiết của một sản phẩm từ eBay.
+        
+        Args:
+            item_id: ID sản phẩm eBay (ví dụ: v1|123456789|0)
+            marketplace: Marketplace ID
+            
+        Returns:
+            Dict với thông tin chi tiết sản phẩm bao gồm specifications
+        """
+        if not await self._ensure_valid_token():
+            return {"error": "Không thể lấy eBay access token"}
+        
+        # Build URL
+        item_url = f"{self.config.api_base_url}/buy/browse/v1/item/{item_id}"
+        
+        headers = {
+            "Authorization": f"Bearer {self.config.access_token}",
+            "X-EBAY-C-MARKETPLACE-ID": marketplace
+        }
+        
+        try:
+            client = await self._get_http_client()
+            response = await client.get(item_url, headers=headers)
+            
+            if response.status_code == 200:
+                item = response.json()
+                
+                # Parse specifications from localizedAspects
+                specifications = {}
+                for aspect in item.get("localizedAspects", []):
+                    name = aspect.get("name", "")
+                    value = aspect.get("value", "")
+                    if name and value:
+                        # Chuẩn hóa key
+                        key = name.lower().replace(" ", "_")
+                        specifications[key] = value
+                
+                # Get price
+                price_data = item.get("price", {})
+                price_usd = float(price_data.get("value", 0))
+                
+                # Get images
+                images = []
+                if item.get("image"):
+                    images.append(item["image"].get("imageUrl"))
+                for img in item.get("additionalImages", []):
+                    if img.get("imageUrl"):
+                        images.append(img["imageUrl"])
+                
+                return {
+                    "item_id": item.get("itemId"),
+                    "title": item.get("title"),
+                    "price_usd": price_usd,
+                    "price_vnd": float(self._convert_to_vnd(price_usd)),
+                    "currency": price_data.get("currency", "USD"),
+                    "condition": item.get("condition"),
+                    "condition_description": item.get("conditionDescription"),
+                    "description": item.get("description", "")[:500],  # Truncate long descriptions
+                    "brand": item.get("brand"),
+                    "mpn": item.get("mpn"),  # Manufacturer Part Number
+                    "gtin": item.get("gtin"),  # Global Trade Item Number
+                    "specifications": specifications,
+                    "image_url": images[0] if images else None,
+                    "images": images[:5],  # Max 5 images
+                    "item_web_url": item.get("itemWebUrl"),
+                    "seller": {
+                        "username": item.get("seller", {}).get("username"),
+                        "feedback_percentage": item.get("seller", {}).get("feedbackPercentage"),
+                        "feedback_score": item.get("seller", {}).get("feedbackScore")
+                    },
+                    "location": item.get("itemLocation", {}).get("country"),
+                    "shipping_options": [
+                        {
+                            "type": opt.get("shippingServiceCode"),
+                            "cost": float(opt.get("shippingCost", {}).get("value", 0))
+                        }
+                        for opt in item.get("shippingOptions", [])[:3]
+                    ]
+                }
+            
+            elif response.status_code == 404:
+                return {"error": f"Sản phẩm không tồn tại: {item_id}"}
+            
+            else:
+                return {"error": f"eBay API error: {response.status_code}"}
+                
+        except Exception as e:
+            return {"error": f"Exception: {str(e)}"}
+    
+    async def search_products_with_details(
+        self,
+        keywords: str,
+        limit: int = 10,
+        min_price_usd: Optional[float] = None,
+        max_price_usd: Optional[float] = None,
+        marketplace: str = "EBAY_US"
+    ) -> Dict[str, Any]:
+        """
+        Tìm kiếm sản phẩm và lấy thông tin chi tiết cho mỗi sản phẩm.
+        
+        Lưu ý: Chậm hơn search_products vì phải gọi API thêm cho mỗi item.
+        
+        Args:
+            keywords: Từ khóa tìm kiếm
+            limit: Số lượng sản phẩm (max 10 để tránh quá nhiều API calls)
+            min_price_usd: Giá tối thiểu (USD)
+            max_price_usd: Giá tối đa (USD)
+            marketplace: Marketplace ID
+            
+        Returns:
+            Dict với products có đầy đủ specifications
+        """
+        # Giới hạn để tránh quá nhiều API calls
+        limit = min(limit, 10)
+        
+        # Bước 1: Tìm kiếm sản phẩm
+        search_result = await self.search_products(
+            keywords=keywords,
+            limit=limit,
+            min_price_usd=min_price_usd,
+            max_price_usd=max_price_usd,
+            marketplace=marketplace
+        )
+        
+        if "error" in search_result and search_result["error"]:
+            return search_result
+        
+        products = search_result.get("products", [])
+        
+        if not products:
+            return {"products": [], "total": 0}
+        
+        # Bước 2: Lấy chi tiết cho mỗi sản phẩm
+        detailed_products = []
+        for product in products:
+            item_id = product.get("item_id")
+            if item_id:
+                print(f"  Fetching details for: {product.get('title', '')[:40]}...")
+                details = await self.get_item_details(item_id, marketplace)
+                
+                if "error" not in details:
+                    detailed_products.append(details)
+                else:
+                    # Nếu không lấy được chi tiết, giữ thông tin cơ bản
+                    product["specifications"] = {}
+                    detailed_products.append(product)
+        
+        return {
+            "products": detailed_products,
+            "total": len(detailed_products)
+        }
 
 
 # Singleton instance
 ebay_service = EbayService()
+
