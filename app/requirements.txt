@@ -25,6 +25,7 @@ langgraph>=0.0.20
 # HTTP
 requests>=2.31.0
 httpx>=0.25.0
+nest_asyncio>=1.5.0
 
 # Logging
 loguru>=0.7.0

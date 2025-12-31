@@ -277,18 +277,25 @@ async def chat_endpoint(
 async def get_chat(
     chat_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: Optional[User] = Depends(get_current_user_optional)
 ):
     """
     Get chat with all messages.
+    Public chats can be viewed by anyone.
+    Private chats can only be viewed by the owner.
     """
-    chat = db.query(Chat).filter(
-        Chat.id == chat_id,
-        Chat.user_id == current_user.id
-    ).first()
+    # First, try to find the chat
+    chat = db.query(Chat).filter(Chat.id == chat_id).first()
     
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+    
+    # Check access permissions
+    is_owner = current_user and chat.user_id == current_user.id
+    is_public = chat.visibility == "public"
+    
+    if not is_owner and not is_public:
+        raise HTTPException(status_code=403, detail="Access denied - this chat is private")
     
     messages = db.query(Message).filter(
         Message.chat_id == chat_id
@@ -301,6 +308,7 @@ async def get_chat(
         created_at=chat.created_at,
         updated_at=chat.updated_at,
         message_count=len(messages),
+        user_id=chat.user_id,
         messages=[
             MessageResponse(
                 id=m.id,
@@ -336,6 +344,30 @@ async def delete_chat(
     
     return {"message": "Chat deleted successfully"}
 
+
+@router.patch("/chat/{chat_id}/visibility")
+async def update_chat_visibility(
+    chat_id: uuid.UUID,
+    visibility_data: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Update chat visibility (public/private).
+    """
+    chat = db.query(Chat).filter(
+        Chat.id == chat_id,
+        Chat.user_id == current_user.id
+    ).first()
+    
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
+    visibility = visibility_data.get("visibility", "private")
+    chat.visibility = visibility
+    db.commit()
+    
+    return {"message": "Visibility updated", "visibility": visibility}
 
 @router.get("/history", response_model=ChatListResponse)
 async def get_chat_history(

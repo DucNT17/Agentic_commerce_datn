@@ -62,6 +62,7 @@ class ChatResponse(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
     message_count: int = 0
+    user_id: Optional[UUID] = None
     
     class Config:
         from_attributes = True
