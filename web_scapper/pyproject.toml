@@ -1,11 +1,12 @@
 [project]
-name = "tiki-crawler"
+name = "web_scapper"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.11"
 dependencies = [
     "pandas>=2.3.3",
     "requests>=2.32.5",
+    "selenium>=4.39.0",
     "tqdm>=4.67.1",
 ]
