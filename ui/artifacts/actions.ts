@@ -1,8 +1,6 @@
 "use server";
 
-import { getSuggestionsByDocumentId } from "@/lib/db/queries";
-
+// Stub - suggestions are handled by FastAPI backend
 export async function getSuggestions({ documentId }: { documentId: string }) {
-  const suggestions = await getSuggestionsByDocumentId({ documentId });
-  return suggestions ?? [];
+  return [];
 }

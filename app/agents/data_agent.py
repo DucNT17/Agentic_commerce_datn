@@ -43,17 +43,47 @@ def data_node(state: AgentState) -> Dict[str, Any]:
     }
 
     # 3. Chuẩn bị tham số cho eBay Tool (API)
-    # eBay cần một chuỗi từ khóa tổng hợp (keywords string)
-    # Chiến lược: Kết hợp Brand + Category + General Keywords + Spec Keywords
+    # eBay cần một chuỗi từ khóa tiếng Anh (marketplace quốc tế)
+    
+    # Mapping category tiếng Việt -> tiếng Anh cho eBay
+    category_mapping = {
+        "Điện thoại Smartphone": "Smartphone",
+        "Điện thoại": "Smartphone",
+        "Smartphone": "Smartphone",
+        "Máy tính Laptop": "Laptop",
+        "Laptop": "Laptop",
+        "Máy tính": "Computer",
+        "Máy tính để bàn": "Desktop Computer",
+        "Tablet": "Tablet",
+        "Máy tính bảng": "Tablet",
+        "Tai nghe": "Headphones",
+        "Đồng hồ thông minh": "Smartwatch",
+        "Phụ kiện": "Accessories"
+    }
+    
+    # Chiến lược: Kết hợp Brand + Name Keywords + General Keywords + Spec Keywords + Category (English)
     keywords_parts = []
+    
+    # Thêm brand (thường đã là tiếng Anh)
     if plan.get("brand"):
         keywords_parts.append(plan.get("brand"))
+    
+    # Thêm name_keywords (quan trọng nhất - tên sản phẩm cụ thể)
+    if plan.get("name_keywords"):
+        keywords_parts.extend(plan.get("name_keywords"))
+    
+    # Thêm general_keywords
     if plan.get("general_keywords"):
         keywords_parts.extend(plan.get("general_keywords"))
+    
+    # Thêm spec_keywords (thông số kỹ thuật)
     if plan.get("spec_keywords"):
         keywords_parts.extend(plan.get("spec_keywords"))
+    
+    # Thêm category (đã dịch sang tiếng Anh)
     if plan.get("category"):
-        keywords_parts.append(plan.get("category")) # Ví dụ: thêm "Laptop" vào cuối
+        category_en = category_mapping.get(plan.get("category"), plan.get("category"))
+        keywords_parts.append(category_en)
     
     ebay_keywords = " ".join(keywords_parts)
     
@@ -75,20 +105,51 @@ def data_node(state: AgentState) -> Dict[str, Any]:
         local_data = []
 
     # --- Gọi eBay API ---
-    print(f">>> Data Node: Đang gọi eBay API Tool (Keywords: {ebay_keywords})...")
-    try:
-        if ebay_keywords.strip():
-            ebay_json_str = query_ebay_api_tool.invoke({
-                "keywords": ebay_keywords,
-                "min_price_usd": min_price_usd,
-                "max_price_usd": max_price_usd
-            })
-            ebay_data = json.loads(ebay_json_str)
-        else:
+    # Nếu có nhiều name_keywords (so sánh nhiều sản phẩm), tìm kiếm riêng từng sản phẩm
+    ebay_data = []
+    
+    name_keywords = plan.get("name_keywords", [])
+    
+    if name_keywords and len(name_keywords) >= 1:
+        # Tìm kiếm riêng từng sản phẩm trong name_keywords
+        for keyword in name_keywords:
+            # Tạo search query cho từng sản phẩm
+            search_query = keyword
+            if plan.get("brand"):
+                search_query = f"{plan.get('brand')} {keyword}"
+            
+            print(f">>> Data Node: Đang gọi eBay API Tool (Keywords: {search_query})...")
+            try:
+                ebay_json_str = query_ebay_api_tool.invoke({
+                    "keywords": search_query,
+                    "min_price_usd": min_price_usd,
+                    "max_price_usd": max_price_usd
+                })
+                result = json.loads(ebay_json_str)
+                if isinstance(result, list):
+                    ebay_data.extend(result[:5])  # Lấy tối đa 5 sản phẩm mỗi keyword
+                elif isinstance(result, dict) and not result.get("error"):
+                    ebay_data.append(result)
+            except Exception as e:
+                print(f"Lỗi khi gọi eBay API cho '{keyword}': {e}")
+    else:
+        # Tìm kiếm tổng hợp nếu không có name_keywords cụ thể
+        print(f">>> Data Node: Đang gọi eBay API Tool (Keywords: {ebay_keywords})...")
+        try:
+            if ebay_keywords.strip():
+                ebay_json_str = query_ebay_api_tool.invoke({
+                    "keywords": ebay_keywords,
+                    "min_price_usd": min_price_usd,
+                    "max_price_usd": max_price_usd
+                })
+                result = json.loads(ebay_json_str)
+                if isinstance(result, list):
+                    ebay_data = result
+                elif isinstance(result, dict) and not result.get("error"):
+                    ebay_data = [result]
+        except Exception as e:
+            print(f"Lỗi khi gọi eBay API: {e}")
             ebay_data = []
-    except Exception as e:
-        print(f"Lỗi khi gọi eBay API: {e}")
-        ebay_data = []
 
     # 5. Hợp nhất và Chuẩn hóa dữ liệu
     # Chuyển đổi list of dicts -> list of ProductRuntime objects

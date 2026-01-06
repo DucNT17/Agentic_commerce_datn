@@ -233,19 +233,32 @@ def query_ebay_api_tool(
         return json.dumps({"error": error_msg, "products": []}, ensure_ascii=False, indent=2)
     
     try:
-        # Chạy async function trong sync context
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            import nest_asyncio
-            nest_asyncio.apply()
+        # Import cần thiết
+        from concurrent.futures import ThreadPoolExecutor
+        from app.services.ebay_service import EbayService
         
-        # Sử dụng search_products_with_details để lấy thông số kỹ thuật
-        result = asyncio.run(ebay_service.search_products_with_details(
-            keywords=keywords,
-            min_price_usd=float(min_price_usd) if min_price_usd else None,
-            max_price_usd=float(max_price_usd) if max_price_usd else None,
-            limit=10 
-        ))
+        # Helper function để chạy async code trong thread riêng
+        def run_async_in_thread():
+            """Chạy async code trong một thread mới với event loop riêng."""
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            service = EbayService()
+            try:
+                result = loop.run_until_complete(service.search_products_with_details(
+                    keywords=keywords,
+                    min_price_usd=float(min_price_usd) if min_price_usd else None,
+                    max_price_usd=float(max_price_usd) if max_price_usd else None,
+                    limit=10 
+                ))
+                return result
+            finally:
+                loop.run_until_complete(service.close())
+                loop.close()
+        
+        # Chạy trong thread riêng để tránh conflict với event loop đang chạy (FastAPI/uvicorn)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(run_async_in_thread)
+            result = future.result(timeout=60)  # Timeout 60 giây
         
         if "error" in result and result["error"]:
             print(f"  - ERROR: {result['error']}")
@@ -266,6 +279,7 @@ def query_ebay_api_tool(
                 "url": p.get("item_web_url"),
                 "image_url": p.get("image_url"),
                 "brand": p.get("brand"),
+                "category": "eBay International",  # Thêm category cho ProductRuntime
                 "condition": p.get("condition"),
                 "specifications": p.get("specifications", {}),
                 "location": p.get("location"),

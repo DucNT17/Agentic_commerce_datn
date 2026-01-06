@@ -67,18 +67,30 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
     intent = _analyze_user_intent(user_input)
     print(f">>> Manager: Intent phân tích = {intent}")
     
-    if intent == "shopping":
-        # Yêu cầu mua sắm -> Planner
+    if intent == "shopping_report":
+        # Mức 3: Tìm kiếm theo tiêu chí -> Tạo báo cáo đầy đủ
+        print(">>> Manager: Mức 3 - Shopping Report. Chuyển đến Planner.")
         return {
             "next_agent_to_call": "planner",
-            "user_request": user_input
+            "user_request": user_input,
+            "intent_level": 3
+        }
+    elif intent == "product_comparison":
+        # Mức 2: So sánh sản phẩm cụ thể -> So sánh trực tiếp
+        print(">>> Manager: Mức 2 - Product Comparison. Chuyển đến Planner.")
+        return {
+            "next_agent_to_call": "planner",
+            "user_request": user_input,
+            "intent_level": 2
         }
     elif intent == "greeting":
-        # Chào hỏi -> Trả lời trực tiếp và kết thúc
+        # Mức 1: Chào hỏi -> Trả lời trực tiếp và kết thúc
+        print(">>> Manager: Mức 1 - Greeting. Trả lời ngắn gọn.")
         greeting_response = _generate_greeting_response(user_input)
         return {
             "next_agent_to_call": "end",
-            "messages": [AIMessage(content=greeting_response)]
+            "messages": [AIMessage(content=greeting_response)],
+            "intent_level": 1
         }
     elif intent == "out_of_scope":
         # Ngoài phạm vi -> Từ chối lịch sự
@@ -88,36 +100,51 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
             "messages": [AIMessage(content=decline_response)]
         }
     else:
-        # Mặc định -> Planner
+        # Mặc định -> Planner (xử lý như shopping_report)
+        print(">>> Manager: Unknown intent, mặc định xử lý như Shopping Report.")
         return {
             "next_agent_to_call": "planner",
-            "user_request": user_input
+            "user_request": user_input,
+            "intent_level": 3
         }
 
 
-def _analyze_user_intent(user_input: str) -> Literal["shopping", "greeting", "out_of_scope", "unknown"]:
+def _analyze_user_intent(user_input: str) -> Literal["shopping_report", "product_comparison", "greeting", "out_of_scope", "unknown"]:
     """
     Phân tích intent của người dùng sử dụng LLM.
     
     Returns:
-        Một trong các giá trị: shopping, greeting, out_of_scope, unknown
+        Một trong các giá trị: 
+        - shopping_report: Tìm kiếm sản phẩm theo tiêu chí (tạo báo cáo đầy đủ)
+        - product_comparison: So sánh sản phẩm cụ thể (so sánh trực tiếp)
+        - greeting: Chào hỏi đơn giản
+        - out_of_scope: Ngoài phạm vi hỗ trợ
+        - unknown: Không rõ ý định
     """
-    prompt = f"""Phân tích câu sau và cho biết ý định của người dùng.
+    prompt = f"""Phân tích câu sau và xác định ý định của người dùng.
 
 Câu: "{user_input}"
 
 Trả về DUY NHẤT một trong các giá trị sau:
-- "shopping": Nếu người dùng muốn tìm kiếm, mua sắm, so sánh sản phẩm điện tử (điện thoại, laptop, máy tính)
-- "greeting": Nếu người dùng chỉ chào hỏi, hỏi thăm (xin chào, hello, hi, bạn là ai, bạn làm gì)
-- "out_of_scope": Nếu yêu cầu không liên quan đến mua sắm điện tử (hỏi thời tiết, làm bài tập, code, etc.)
-- "unknown": Nếu không rõ ý định
+- "greeting": Chào hỏi, hỏi thăm đơn giản (xin chào, hello, bạn là ai, bạn làm gì được những gì)
+- "product_comparison": Người dùng muốn SO SÁNH TRỰC TIẾP các sản phẩm CỤ THỂ đã được ĐỀ CẬP TÊN RÕ RÀNG (ít nhất 2 sản phẩm).
+  Ví dụ: "So sánh iPhone 15 và Samsung S24", "iPhone 15 hay Galaxy S24 tốt hơn?", "Nên mua MacBook Air hay Dell XPS?"
+- "shopping_report": Người dùng muốn TÌM KIẾM sản phẩm theo TIÊU CHÍ (giá, đặc trưng, thương hiệu, mục đích sử dụng).
+  Ví dụ: "Tìm điện thoại dưới 20 triệu", "Laptop gaming cho sinh viên", "Điện thoại pin tốt", "MacBook nào tốt nhất?"
+- "out_of_scope": Yêu cầu không liên quan đến mua sắm điện tử (hỏi thời tiết, làm bài tập, code, etc.)
+- "unknown": Không rõ ý định
+
+LƯU Ý QUAN TRỌNG:
+- "product_comparison" CHỈ khi có TÊN CỤ THỂ của 2+ sản phẩm để so sánh
+- Nếu chỉ hỏi về 1 sản phẩm (VD: "iPhone 15 có tốt không?") -> "shopping_report"
+- Nếu hỏi chung (VD: "điện thoại nào tốt?") -> "shopping_report"
 
 Chỉ trả về một từ, không giải thích."""
 
     response = llm.invoke(prompt)
     result = response.content.strip().lower().replace('"', '').replace("'", "")
     
-    valid_intents = ["shopping", "greeting", "out_of_scope", "unknown"]
+    valid_intents = ["shopping_report", "product_comparison", "greeting", "out_of_scope", "unknown"]
     return result if result in valid_intents else "unknown"
 
 
@@ -289,7 +316,8 @@ def create_initial_state(user_message: str) -> AgentState:
         "product_list": None,
         "final_report": None,
         "critique": None,
-        "next_agent_to_call": None
+        "next_agent_to_call": None,
+        "intent_level": None
     }
 
 

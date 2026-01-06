@@ -4,7 +4,7 @@ from typing import List
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
 
 # Load .env from app directory
 env_path = Path(__file__).parent.parent / ".env"
@@ -44,7 +44,7 @@ class AppSettings(BaseSettings):
 
 
 class LLMConfig(BaseSettings):
-    """Cấu hình cho LLM - Google Gemini"""
+    """Cấu hình cho LLM - OpenAI"""
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -52,20 +52,20 @@ class LLMConfig(BaseSettings):
         extra="ignore"
     )
     
-    # Google Gemini Configuration
-    google_api_key: str = Field(
+    # OpenAI Configuration
+    openai_api_key: str = Field(
         default="",
-        description="Google API Key for Gemini"
+        description="OpenAI API Key"
     )
-    gemini_model: str = Field(
-        default="gemini-2.5-flash",
-        description="Gemini model name"
+    openai_model: str = Field(
+        default="gpt-4o-mini",
+        description="OpenAI model name"
     )
-    gemini_temperature: float = Field(
-        default=0.3,
+    openai_temperature: float = Field(
+        default=0.4,
         description="Temperature for LLM responses"
     )
-    gemini_max_tokens: int | None = Field(
+    openai_max_tokens: int | None = Field(
         default=None,
         description="Maximum tokens for LLM responses"
     )
@@ -75,12 +75,12 @@ class LLMConfig(BaseSettings):
 settings = AppSettings()
 llm_settings = LLMConfig()
 
-# Create LLM instance - Google Gemini
-api_key = llm_settings.google_api_key or os.getenv("GOOGLE_API_KEY") or ""
+# Create LLM instance - OpenAI
+api_key = llm_settings.openai_api_key or os.getenv("OPENAI_API_KEY") or ""
 
-llm = ChatGoogleGenerativeAI(
-    model=llm_settings.gemini_model,
-    temperature=llm_settings.gemini_temperature,
-    max_output_tokens=llm_settings.gemini_max_tokens,
-    google_api_key=api_key,
+llm = ChatOpenAI(
+    model=llm_settings.openai_model,
+    temperature=llm_settings.openai_temperature,
+    max_tokens=llm_settings.openai_max_tokens,
+    api_key=api_key,
 )

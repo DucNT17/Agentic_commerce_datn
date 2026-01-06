@@ -81,3 +81,9 @@ class AgentState(TypedDict):
     
     # Tracking: Agent vừa xử lý xong (để debug)
     previous_agent: Optional[str]
+    
+    # Mức intent của người dùng:
+    # - 1: greeting/simple Q&A -> trả lời ngắn gọn
+    # - 2: product_comparison -> so sánh sản phẩm cụ thể
+    # - 3: shopping_report -> tạo báo cáo đầy đủ theo tiêu chí
+    intent_level: Optional[int]

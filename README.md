@@ -134,7 +134,7 @@ cp env.example .env
 alembic upgrade head
 
 # Chạy server
-uvicorn api.main:app --reload --port 8000
+uvicorn app.api.main:app --reload 
 
 # Hoặc chạy với Streamlit UI
 streamlit run streamlit_app.py

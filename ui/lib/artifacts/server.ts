@@ -4,9 +4,20 @@ import { codeDocumentHandler } from "@/artifacts/code/server";
 import { sheetDocumentHandler } from "@/artifacts/sheet/server";
 import { textDocumentHandler } from "@/artifacts/text/server";
 import type { ArtifactKind } from "@/components/artifact";
-import { saveDocument } from "../db/queries";
 import type { Document } from "../db/schema";
 import type { ChatMessage } from "../types";
+
+// Stub saveDocument - documents are saved via FastAPI backend
+async function saveDocument(_props: {
+  id: string;
+  title: string;
+  kind: ArtifactKind;
+  content: string;
+  userId: string;
+}): Promise<void> {
+  // Document saving is handled by FastAPI backend
+  return;
+}
 
 export type SaveDocumentProps = {
   id: string;

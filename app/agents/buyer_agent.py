@@ -225,6 +225,54 @@ Hãy thực hiện vai trò "Chuyên gia Phân tích" và viết một báo cáo
     }
 
 
+def _generate_comparison_only(
+    user_request: str,
+    product_list: List[Any]
+) -> Dict[str, Any]:
+    """
+    Tạo bảng so sánh TRỰC TIẾP cho các sản phẩm được chỉ định (Mức 2).
+    Không tạo báo cáo đầy đủ như Mức 3, chỉ so sánh và đưa ra nhận xét ngắn gọn.
+    
+    Args:
+        user_request: Yêu cầu so sánh của người dùng
+        product_list: Danh sách sản phẩm cần so sánh
+        
+    Returns:
+        Dict chứa comparison result, report_generated flag và messages
+    """
+    products_json = serialize_products(product_list)
+    products_json_escaped = products_json.replace("{", "{{").replace("}", "}}")
+    
+    prompt_content = f"""Người dùng muốn SO SÁNH TRỰC TIẾP các sản phẩm:
+"{user_request}"
+
+Thông tin các sản phẩm cần so sánh:
+---
+{products_json_escaped}
+---
+
+Nhiệm vụ (GIỮ NGẮN GỌN):
+1. **Bảng so sánh**: Kẻ bảng Markdown so sánh các thông số quan trọng (Giá, CPU, RAM, Pin, Màn hình, Camera...)
+2. **Ưu/Nhược điểm**: Liệt kê ngắn gọn điểm mạnh/yếu của từng sản phẩm (mỗi sản phẩm 2-3 gạch đầu dòng)
+3. **Kết luận**: 1-2 câu đề xuất sản phẩm phù hợp tùy nhu cầu
+
+LƯU Ý: Đây là so sánh TRỰC TIẾP, KHÔNG cần viết báo cáo dài dòng. Tập trung vào bảng so sánh và kết luận."""
+    
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", SYSTEM_PROMPT),
+        ("human", prompt_content)
+    ])
+    
+    chain = prompt | llm
+    response = chain.invoke({})
+    
+    return {
+        "final_report": response.content,
+        "report_generated": True,
+        "messages": [response]
+    }
+
+
 def _handle_no_products() -> Dict[str, Any]:
     """
     Xử lý trường hợp không tìm thấy sản phẩm nào.
@@ -310,14 +358,22 @@ def buyer_node(state: AgentState) -> Dict[str, Any]:
         return result
     
     # ========================================================================
-    # SCENARIO 2: CHƯA CÓ BÁO CÁO -> TẠO BÁO CÁO LẦN ĐẦU
+    # SCENARIO 2: CHƯA CÓ BÁO CÁO -> TẠO BÁO CÁO/SO SÁNH LẦN ĐẦU
     # ========================================================================
     elif product_list:
-        print(">>> Buyer Node [Initial Report Mode]: Có product_list, tạo báo cáo lần đầu...")
+        intent_level = state.get("intent_level", 3)  # Mặc định là mức 3
         
-        result = _generate_initial_report(user_request, product_list)
+        if intent_level == 2:
+            # Mức 2: So sánh sản phẩm trực tiếp
+            print(f">>> Buyer Node [Comparison Mode]: Mức 2 - So sánh {len(product_list)} sản phẩm...")
+            result = _generate_comparison_only(user_request, product_list)
+        else:
+            # Mức 3: Tạo báo cáo đầy đủ
+            print(f">>> Buyer Node [Full Report Mode]: Mức 3 - Tạo báo cáo cho {len(product_list)} sản phẩm...")
+            result = _generate_initial_report(user_request, product_list)
+        
         result["previous_agent"] = current_agent
-        result["next_agent"] = "end"  # Đảm bảo kết thúc sau khi tạo báo cáo
+        result["next_agent"] = "end"  # Đảm bảo kết thúc sau khi tạo báo cáo/so sánh
         return result
     
     # ========================================================================

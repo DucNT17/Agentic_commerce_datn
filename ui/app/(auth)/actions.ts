@@ -24,6 +24,11 @@ export const login = async (
       password: formData.get("password"),
     });
 
+    // DEBUG: Log the password being sent for login
+    console.log("[DEBUG] Login - Email:", validatedData.email);
+    console.log("[DEBUG] Login - Password length:", validatedData.password.length);
+    console.log("[DEBUG] Login - Password (first 3 chars):", validatedData.password.substring(0, 3) + "***");
+
     await signIn("credentials", {
       email: validatedData.email,
       password: validatedData.password,
@@ -40,6 +45,12 @@ export const login = async (
   }
 };
 
+const registerFormSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+  full_name: z.string().min(2).optional(),
+});
+
 export type RegisterActionState = {
   status:
   | "idle"
@@ -55,10 +66,16 @@ export const register = async (
   formData: FormData
 ): Promise<RegisterActionState> => {
   try {
-    const validatedData = authFormSchema.parse({
+    const validatedData = registerFormSchema.parse({
       email: formData.get("email"),
       password: formData.get("password"),
+      full_name: formData.get("full_name") || undefined,
     });
+
+    // DEBUG: Log the password being sent (remove in production!)
+    console.log("[DEBUG] Register - Email:", validatedData.email);
+    console.log("[DEBUG] Register - Full Name:", validatedData.full_name);
+    console.log("[DEBUG] Register - Password length:", validatedData.password.length);
 
     // Register via FastAPI
     const registerResponse = await fetch(`${FASTAPI_URL}/api/auth/register`, {
@@ -67,6 +84,7 @@ export const register = async (
       body: JSON.stringify({
         email: validatedData.email,
         password: validatedData.password,
+        full_name: validatedData.full_name,
       }),
     });
 

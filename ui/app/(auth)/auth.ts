@@ -49,6 +49,11 @@ export const {
         password: { label: "Password", type: "password" },
       },
       async authorize({ email, password }: any) {
+        // DEBUG: Log what NextAuth receives
+        console.log("[DEBUG] NextAuth authorize - Email:", email);
+        console.log("[DEBUG] NextAuth authorize - Password length:", password?.length);
+        console.log("[DEBUG] NextAuth authorize - Password (first 3 chars):", password?.substring(0, 3) + "***");
+
         try {
           const response = await fetch(`${FASTAPI_URL}/api/auth/login`, {
             method: "POST",

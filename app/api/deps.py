@@ -15,18 +15,15 @@ from sqlalchemy.orm import Session
 from app.models.base import get_db
 from app.models.user import User
 from app.schemas.auth import TokenData
+from dotenv import load_dotenv
 
-# =============================================================================
-# Configuration
-# =============================================================================
+load_dotenv()
 
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "your-super-secret-key-change-in-production")
-ALGORITHM = "HS256"
+SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+ALGORITHM = os.getenv("ALGORITHM")
 ACCESS_TOKEN_EXPIRE_HOURS = 24
 
-# Bearer token extractor
 bearer_scheme = HTTPBearer(auto_error=False)
-
 
 # =============================================================================
 # Password Utilities

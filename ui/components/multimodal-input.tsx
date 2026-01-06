@@ -320,8 +320,10 @@ function PureMultimodalInput({
         className="rounded-xl border border-border bg-background p-3 shadow-xs transition-all duration-200 focus-within:border-border hover:border-muted-foreground/50"
         onSubmit={(event) => {
           event.preventDefault();
-          if (status !== "ready") {
-            toast.error("Please wait for the model to finish its response!");
+          // Allow submission when ready or streaming (streaming might be stuck)
+          // Only block when actively submitting
+          if (status === "submitted") {
+            toast.error("Vui lòng đợi mô hình hoàn thành phản hồi!");
           } else {
             submitForm();
           }

@@ -39,6 +39,13 @@ async def register(
     """
     Đăng ký tài khoản mới.
     """
+    from loguru import logger
+    
+    # DEBUG: Log the received password (remove in production!)
+    logger.info(f"[DEBUG] Register - Email: {user_data.email}")
+    logger.info(f"[DEBUG] Register - Password length: {len(user_data.password)}")
+    logger.info(f"[DEBUG] Register - Password starts with: {user_data.password[:3]}***")
+    
     # Check if email exists
     existing_user = db.query(User).filter(User.email == user_data.email).first()
     if existing_user:
@@ -82,21 +89,41 @@ async def login(
     """
     Đăng nhập và nhận JWT token.
     """
+    from loguru import logger
+    
+    logger.info(f"Login attempt for email: {credentials.email}")
+    
     user = db.query(User).filter(User.email == credentials.email).first()
     
-    if not user or not user.password_hash:
+    if not user:
+        logger.warning(f"User not found: {credentials.email}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email hoặc mật khẩu không đúng"
         )
     
-    if not verify_password(credentials.password, user.password_hash):
+    if not user.password_hash:
+        logger.warning(f"User has no password hash: {credentials.email}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Email hoặc mật khẩu không đúng"
+        )
+    
+    logger.info(f"User found, password_hash length: {len(user.password_hash)}")
+    logger.info(f"Password hash starts with: {user.password_hash[:10]}...")
+    
+    password_valid = verify_password(credentials.password, user.password_hash)
+    logger.info(f"Password verification result: {password_valid}")
+    
+    if not password_valid:
+        logger.warning(f"Password mismatch for user: {credentials.email}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email hoặc mật khẩu không đúng"
         )
     
     access_token = create_access_token(user_id=user.id, is_guest=False)
+    logger.info(f"Login successful for: {credentials.email}")
     
     return Token(access_token=access_token, token_type="bearer", user_id=str(user.id))
 
