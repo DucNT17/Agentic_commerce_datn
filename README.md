@@ -8,18 +8,18 @@
 ![LangGraph](https://img.shields.io/badge/LangGraph-1.0+-purple.svg)
 ![License](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-## 📋 Tổng quan
+##  Tổng quan
 
 Dự án **Đồ án tốt nghiệp (ĐATN)** là một hệ thống AI Agent thông minh giúp người dùng tìm kiếm, so sánh và đưa ra quyết định mua sắm sản phẩm điện tử. Hệ thống sử dụng kiến trúc **Multi-Agent** với LangGraph để xử lý các tác vụ phức tạp, tích hợp nhiều nguồn dữ liệu từ cơ sở dữ liệu nội bộ (Tiki) và API bên ngoài (eBay).
 
-### � Mục tiêu
+###  Mục tiêu
 
 -   Hỗ trợ người dùng tìm kiếm sản phẩm điện tử thông minh
 -   So sánh và phân tích sản phẩm từ nhiều nguồn
 -   Đưa ra gợi ý mua sắm dựa trên nhu cầu người dùng
 -   Trả lời các câu hỏi follow-up về sản phẩm
 
-## 🏗️ Kiến trúc hệ thống
+## Kiến trúc hệ thống
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
