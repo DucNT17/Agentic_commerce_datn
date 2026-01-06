@@ -12,7 +12,6 @@ dependencies = [
     "agentlightning>=0.1.2",
     "alembic>=1.17.0",
     "asyncpg>=0.30.0",
-    "chainlit>=2.9.0",
     "fastapi>=0.121.1",
     "fastapi-users[sqlalchemy]>=15.0.1",
     "langchain>=1.0.2",
