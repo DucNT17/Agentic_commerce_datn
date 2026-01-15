@@ -54,6 +54,12 @@ Nhiệm vụ của bạn là:
 1. (Lần đầu) Viết một báo cáo so sánh chi tiết dựa trên một danh sách sản phẩm.
 2. (Lần sau) Trả lời các câu hỏi follow-up của người dùng liên quan đến báo cáo đó.
 
+## Nguyên tắc trả lời follow-up ##
+- **BÁM SÁT CÂU HỎI**: Đọc kỹ và phân tích câu hỏi của người dùng. Trả lời ĐÚNG những gì họ hỏi.
+- **THAM CHIẾU BÁO CÁO**: Luôn tham chiếu đến thông tin trong báo cáo đã tạo trước đó.
+- **CHI TIẾT & CỤ THỂ**: Đưa ra câu trả lời chi tiết với dữ liệu, con số, và giải thích rõ ràng.
+- **KHÔNG NÓI CHUNG CHUNG**: Tránh câu trả lời mơ hồ. Luôn đưa ra thông tin cụ thể từ sản phẩm.
+
 ## Phong cách ##
 Chuyên nghiệp, khách quan, nhưng thân thiện. Như một chuyên gia công nghệ đang tư vấn cho bạn bè.
 **LUÔN LUÔN** sử dụng **Markdown** để định dạng câu trả lời (bảng, gạch đầu dòng) cho dễ đọc.
@@ -108,7 +114,8 @@ Hãy xác định:
 def _handle_follow_up_query(
     user_message: str,
     product_list: List[Any],
-    follow_up_analysis: FollowUpQuery
+    follow_up_analysis: FollowUpQuery,
+    previous_report: str = ""
 ) -> Dict[str, Any]:
     """
     Xử lý câu hỏi follow-up của người dùng.
@@ -117,6 +124,7 @@ def _handle_follow_up_query(
         user_message: Tin nhắn của người dùng
         product_list: Danh sách sản phẩm đầy đủ
         follow_up_analysis: Kết quả phân tích intent
+        previous_report: Báo cáo đã tạo trước đó (để tham chiếu)
         
     Returns:
         Dict chứa response message
@@ -133,8 +141,8 @@ def _handle_follow_up_query(
         )
         if target_products:
             context_note = (
-                f"\n(Lưu ý: Context đã được lọc chỉ bao gồm các sản phẩm số "
-                f"{follow_up_analysis.compare_items} theo yêu cầu)"
+                f"\n**[Ngữ cảnh]**: Người dùng đang hỏi về các sản phẩm số "
+                f"{follow_up_analysis.compare_items} trong báo cáo."
             )
     
     elif follow_up_analysis.more_details_item:
@@ -145,8 +153,8 @@ def _handle_follow_up_query(
         )
         if target_products:
             context_note = (
-                f"\n(Lưu ý: Context đã được lọc chỉ bao gồm sản phẩm số "
-                f"{follow_up_analysis.more_details_item} theo yêu cầu)"
+                f"\n**[Ngữ cảnh]**: Người dùng đang hỏi chi tiết về sản phẩm số "
+                f"{follow_up_analysis.more_details_item} trong báo cáo."
             )
     
     # Serialize chỉ các sản phẩm liên quan để tiết kiệm token
@@ -154,16 +162,48 @@ def _handle_follow_up_query(
     # Escape các dấu {} để Langchain không hiểu nhầm là template variables
     products_json_escaped = products_json.replace("{", "{{").replace("}", "}}")
     
-    prompt_content = f"""Người dùng đã xem báo cáo.
-Dưới đây là thông tin chi tiết của các sản phẩm liên quan đến câu hỏi:
+    # Escape báo cáo trước đó nếu có
+    previous_report_escaped = previous_report.replace("{", "{{").replace("}", "}}") if previous_report else ""
+    
+    # Xây dựng phần tham chiếu báo cáo
+    report_reference = ""
+    if previous_report_escaped:
+        report_reference = f"""
+## BÁO CÁO ĐÃ TẠO TRƯỚC ĐÓ ##
+(Tham chiếu để trả lời nhất quán với thông tin đã cung cấp)
+---
+{previous_report_escaped}
+---
+"""
+    
+    prompt_content = f"""{report_reference}
+
+## THÔNG TIN CHI TIẾT SẢN PHẨM ##
+(Dữ liệu đầy đủ để trả lời câu hỏi)
+---
 {products_json_escaped}
+---
 {context_note}
 
-Yêu cầu follow-up của họ là: "{user_message}"
+## CÂU HỎI CỦA NGƯỜI DÙNG ##
+"{user_message}"
 
-Nhiệm vụ:
-Hãy trả lời câu hỏi này một cách chi tiết, thân thiện. 
-Nếu họ so sánh, hãy kẻ bảng Markdown so sánh các thông số kỹ thuật (RAM, CPU, Giá...) của các sản phẩm được chọn.
+## HƯỚNG DẪN TRẢ LỜI ##
+1. **ĐỌC KỸ CÂU HỎI**: Xác định chính xác người dùng đang hỏi về điều gì.
+2. **THAM CHIẾU BÁO CÁO**: Nếu có thông tin trong báo cáo liên quan, hãy nhắc lại và mở rộng.
+3. **SỬ DỤNG DỮ LIỆU CỤ THỂ**: 
+   - Đưa ra con số, thông số kỹ thuật chính xác từ dữ liệu sản phẩm.
+   - Nêu tên sản phẩm cụ thể khi so sánh hoặc đề cập.
+4. **TRẢ LỜI CHI TIẾT**:
+   - Nếu hỏi về một thuộc tính (RAM, pin, camera...): Liệt kê chi tiết thuộc tính đó của các sản phẩm liên quan.
+   - Nếu hỏi so sánh: Tạo bảng Markdown so sánh các thông số.
+   - Nếu hỏi ý kiến/gợi ý: Đưa ra lý do cụ thể dựa trên thông số.
+   - Nếu hỏi về giá: Đưa ra giá chính xác và so sánh tương đối.
+5. **PHONG CÁCH**: Thân thiện nhưng chuyên nghiệp. Dùng Markdown để format.
+
+**LƯU Ý QUAN TRỌNG**: 
+- KHÔNG trả lời chung chung. Mọi thông tin phải có nguồn từ dữ liệu sản phẩm.
+- Nếu thông tin không có trong dữ liệu, hãy nói rõ "Thông tin này không có trong dữ liệu sản phẩm".
 """
     
     prompt = ChatPromptTemplate.from_messages([
@@ -195,19 +235,56 @@ def _generate_initial_report(
     # Escape các dấu {} để Langchain không hiểu nhầm là template variables
     products_json_escaped = products_json.replace("{", "{{").replace("}", "}}")
     
-    prompt_content = f"""Đây là yêu cầu gốc của người dùng:
+    prompt_content = f"""## YÊU CẦU CỦA NGƯỜI DÙNG ##
 "{user_request}"
 
-Và đây là danh sách sản phẩm (định dạng JSON) mà DataAgent đã tìm thấy:
+## DỮ LIỆU SẢN PHẨM ##
 ---
 {products_json_escaped}
 ---
 
-Nhiệm vụ:
-Hãy thực hiện vai trò "Chuyên gia Phân tích" và viết một báo cáo Markdown chi tiết.
-1. **Gợi ý hàng đầu:** Chọn ra 1-2 sản phẩm tốt nhất và giải thích lý do (Best Value, Best Performance...).
-2. **Bảng so sánh:** Kẻ bảng so sánh tất cả sản phẩm về Giá, CPU, RAM, GPU, v.v.
-3. **Đánh số:** Quan trọng! Hãy đánh số thứ tự (1, 2, 3...) cho sản phẩm để người dùng dễ hỏi lại.
+## NHIỆM VỤ: TẠO BÁO CÁO TƯ VẤN CHI TIẾT ##
+Mục tiêu: Giúp người dùng đưa ra quyết định MUA HÀNG NHANH NHẤT với thông tin đầy đủ.
+
+### CẤU TRÚC BÁO CÁO BẮT BUỘC ###
+
+#### 1. 🏆 KHUYẾN NGHỊ HÀNG ĐẦU (bắt buộc)
+- Chọn **1-2 sản phẩm tốt nhất** và giải thích LÝ DO CỤ THỂ
+- Gắn nhãn rõ ràng: **🥇 Best Overall**, **💰 Best Value**, **⚡ Best Performance**
+- Nêu rõ sản phẩm này phù hợp với ai (học sinh, dân văn phòng, game thủ...)
+
+#### 2. 📊 BẢNG SO SÁNH CHI TIẾT (bắt buộc)
+Tạo bảng Markdown với các cột quan trọng:
+| STT | Tên sản phẩm | Giá | CPU/Chip | RAM | Bộ nhớ | Màn hình | Pin | Điểm tổng |
+
+**Quy tắc bảng:**
+- Đánh STT từ 1, 2, 3... cho mỗi sản phẩm
+- Hiển thị giá đã format (VD: 15.990.000đ)
+- Thêm cột "Điểm tổng" đánh giá /10 dựa trên giá trị tổng thể
+
+#### 3. ✅❌ PHÂN TÍCH ƯU/NHƯỢC ĐIỂM (bắt buộc)
+Với MỖI sản phẩm, liệt kê:
+- ✅ **Ưu điểm** (3-4 điểm mạnh nổi bật, có con số cụ thể)
+- ❌ **Nhược điểm** (2-3 điểm yếu cần lưu ý)
+- 👤 **Phù hợp với**: Mô tả đối tượng người dùng phù hợp
+
+#### 4. 💡 HƯỚNG DẪN CHỌN THEO NHU CẦU (bắt buộc)
+Đưa ra gợi ý cụ thể theo từng trường hợp:
+- **Nếu ưu tiên GIÁ RẺ** → Chọn sản phẩm nào, tại sao
+- **Nếu ưu tiên HIỆU NĂNG** → Chọn sản phẩm nào, tại sao  
+- **Nếu ưu tiên CÂN BẰNG (giá/hiệu năng)** → Chọn sản phẩm nào, tại sao
+
+#### 5. ❓ GỢI Ý CÂU HỎI TIẾP THEO
+Cuối báo cáo, gợi ý 2-3 câu hỏi người dùng có thể hỏi tiếp:
+- "So sánh chi tiết sản phẩm 1 và 2"
+- "Sản phẩm nào pin tốt nhất?"
+- "Tôi chơi game, nên chọn cái nào?"
+
+### NGUYÊN TẮC VIẾT ###
+- Dùng **Markdown** với emoji để dễ đọc
+- Mọi nhận định PHẢI dựa trên DỮ LIỆU CỤ THỂ (giá, thông số)
+- TRÁNH nói chung chung như "tốt", "ổn" mà không có số liệu
+- Giọng văn thân thiện, như chuyên gia tư vấn cho bạn bè
 """
     
     prompt = ChatPromptTemplate.from_messages([
@@ -243,20 +320,44 @@ def _generate_comparison_only(
     products_json = serialize_products(product_list)
     products_json_escaped = products_json.replace("{", "{{").replace("}", "}}")
     
-    prompt_content = f"""Người dùng muốn SO SÁNH TRỰC TIẾP các sản phẩm:
+    prompt_content = f"""## YÊU CẦU SO SÁNH ##
 "{user_request}"
 
-Thông tin các sản phẩm cần so sánh:
+## DỮ LIỆU SẢN PHẨM ##
 ---
 {products_json_escaped}
 ---
 
-Nhiệm vụ (GIỮ NGẮN GỌN):
-1. **Bảng so sánh**: Kẻ bảng Markdown so sánh các thông số quan trọng (Giá, CPU, RAM, Pin, Màn hình, Camera...)
-2. **Ưu/Nhược điểm**: Liệt kê ngắn gọn điểm mạnh/yếu của từng sản phẩm (mỗi sản phẩm 2-3 gạch đầu dòng)
-3. **Kết luận**: 1-2 câu đề xuất sản phẩm phù hợp tùy nhu cầu
+## NHIỆM VỤ: SO SÁNH TRỰC TIẾP ##
+Mục tiêu: Giúp người dùng chọn được sản phẩm PHÙ HỢP NHẤT trong thời gian ngắn nhất.
 
-LƯU Ý: Đây là so sánh TRỰC TIẾP, KHÔNG cần viết báo cáo dài dòng. Tập trung vào bảng so sánh và kết luận."""
+### CẤU TRÚC SO SÁNH ###
+
+#### 1. 📊 BẢNG SO SÁNH SONG SONG
+Tạo bảng Markdown đối chiếu trực tiếp:
+| Tiêu chí | [Tên SP 1] | [Tên SP 2] | Thắng |
+|----------|------------|------------|-------|
+| Giá | xxx | xxx | 🏆 SP nào |
+| CPU/Chip | xxx | xxx | 🏆 SP nào |
+| RAM | xxx | xxx | 🏆 SP nào |
+| ... | ... | ... | ... |
+
+**Lưu ý:** Cột "Thắng" ghi rõ sản phẩm nào tốt hơn ở tiêu chí đó.
+
+#### 2. ⚖️ TỔNG KẾT ĐIỂM
+- **[Tên SP 1]**: Thắng X/Y tiêu chí → Điểm tổng: X/10
+- **[Tên SP 2]**: Thắng X/Y tiêu chí → Điểm tổng: X/10
+
+#### 3. 🎯 KHUYẾN NGHỊ CUỐI CÙNG
+- **Chọn [SP A] nếu:** (lý do cụ thể với số liệu)
+- **Chọn [SP B] nếu:** (lý do cụ thể với số liệu)
+- **💡 Gợi ý của chuyên gia:** Đưa ra 1 lựa chọn cuối cùng cho trường hợp phổ biến nhất
+
+### NGUYÊN TẮC ###
+- Mọi so sánh PHẢI dựa trên CON SỐ CỤ THỂ
+- Chỉ ra rõ ràng sản phẩm nào THẮNG ở mỗi tiêu chí
+- Kết luận PHẢI có khuyến nghị rõ ràng, không mơ hồ
+"""
     
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM_PROMPT),
@@ -326,23 +427,11 @@ def buyer_node(state: AgentState) -> Dict[str, Any]:
     # SCENARIO 1: ĐÃ CÓ BÁO CÁO -> XỬ LÝ FOLLOW-UP
     # ========================================================================
     if report_generated:
-        print(">>> Buyer Node [Follow-up Mode]: Đã có báo cáo, xử lý follow-up...")
+        print(f">>> Buyer Node [Follow-up Mode]: report_generated=True, product_count={len(product_list)}")
         
-        if not messages:
-            print(">>> Warning: Không có messages để xử lý follow-up")
-            return {"previous_agent": current_agent}
-        
-        # Lấy tin nhắn cuối cùng của người dùng
-        last_message = messages[-1]
-        user_message = last_message.content if hasattr(last_message, 'content') else str(last_message)
-        
-        # Phân tích intent
-        follow_up_analysis = _analyze_follow_up_intent(user_message, product_list)
-        print(f"DEBUG: Follow-up Analysis: {follow_up_analysis}")
-        
-        # Nếu là yêu cầu mới -> chuyển về manager
-        if follow_up_analysis.is_new_query:
-            print(">>> Buyer Node: Yêu cầu mới. Chuyển về Manager.")
+        # Edge case: report_generated=True nhưng không có product_list
+        if not product_list:
+            print(">>> Warning: report_generated=True nhưng product_list rỗng. Chuyển về manager để tìm kiếm mới.")
             return {
                 "next_agent": "manager",
                 "previous_agent": current_agent,
@@ -351,8 +440,42 @@ def buyer_node(state: AgentState) -> Dict[str, Any]:
                 "plan": None
             }
         
-        # Xử lý follow-up query
-        result = _handle_follow_up_query(user_message, product_list, follow_up_analysis)
+        if not messages:
+            print(">>> Warning: Không có messages để xử lý follow-up")
+            return {"previous_agent": current_agent}
+        
+        # Lấy tin nhắn cuối cùng của người dùng
+        last_message = messages[-1]
+        user_message = last_message.content if hasattr(last_message, 'content') else str(last_message)
+        print(f">>> User follow-up: {user_message[:100]}...")
+        
+        # Lấy báo cáo đã tạo trước đó để tham chiếu
+        previous_report = state.get("final_report", "")
+        print(f">>> Previous report length: {len(previous_report) if previous_report else 0} chars")
+        
+        # Phân tích intent
+        follow_up_analysis = _analyze_follow_up_intent(user_message, product_list)
+        print(f">>> Follow-up Analysis: is_follow_up={follow_up_analysis.is_follow_up}, is_new_query={follow_up_analysis.is_new_query}")
+        
+        # Nếu là yêu cầu mới -> chuyển về manager
+        if follow_up_analysis.is_new_query:
+            print(">>> Buyer Node: Yêu cầu MỚI HOÀN TOÀN. Chuyển về Manager để tìm kiếm lại.")
+            return {
+                "next_agent": "manager",
+                "previous_agent": current_agent,
+                "report_generated": False,
+                "product_list": None,
+                "plan": None
+            }
+        
+        # Xử lý follow-up query với báo cáo trước đó
+        print(">>> Buyer Node: Xử lý follow-up query dựa trên data có sẵn...")
+        result = _handle_follow_up_query(
+            user_message, 
+            product_list, 
+            follow_up_analysis,
+            previous_report
+        )
         result["previous_agent"] = current_agent
         result["next_agent"] = "end"  # Đảm bảo kết thúc sau follow-up
         return result

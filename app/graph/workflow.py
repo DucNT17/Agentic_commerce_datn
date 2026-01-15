@@ -57,7 +57,10 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
     
     # Nếu đã có báo cáo -> chuyển thẳng đến buyer để xử lý follow-up
     if report_generated:
-        print(">>> Manager: Đã có báo cáo, chuyển đến Buyer để xử lý follow-up.")
+        product_list = state.get("product_list", [])
+        product_count = len(product_list) if product_list else 0
+        print(f">>> Manager: report_generated=True, product_count={product_count}")
+        print(f">>> Manager: Chuyển đến Buyer để xử lý follow-up cho: {user_input[:80]}...")
         return {
             "next_agent_to_call": "buyer",
             "user_request": user_input

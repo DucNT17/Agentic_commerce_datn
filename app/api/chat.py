@@ -3,7 +3,8 @@ Chat API Router - Main chat endpoints with SSE streaming
 """
 import json
 import uuid
-from typing import Optional, AsyncGenerator
+from decimal import Decimal
+from typing import Optional, AsyncGenerator, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from fastapi.responses import StreamingResponse
@@ -36,6 +37,26 @@ router = APIRouter()
 # Helper Functions
 # =============================================================================
 
+def serialize_for_json(obj: Any) -> Any:
+    """
+    Chuyển đổi đối tượng thành dạng có thể serialize JSON.
+    Xử lý Decimal, datetime, date và các loại đặc biệt khác.
+    """
+    from datetime import datetime, date
+    
+    if isinstance(obj, Decimal):
+        return float(obj)
+    elif isinstance(obj, datetime):
+        return obj.isoformat()
+    elif isinstance(obj, date):
+        return obj.isoformat()
+    elif isinstance(obj, dict):
+        return {k: serialize_for_json(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [serialize_for_json(item) for item in obj]
+    else:
+        return obj
+
 def generate_chat_title(first_message: str) -> str:
     """Generate a title from first message"""
     # Truncate to 50 chars
@@ -56,23 +77,44 @@ async def stream_langgraph_response(
     """
     # Build state from existing messages
     messages = []
+    
+    # Variables để khôi phục state từ session trước
+    restored_product_list = None
+    restored_final_report = None
+    
     for msg in existing_messages:
         if msg.role == "user":
             messages.append(HumanMessage(content=msg.content))
         elif msg.role == "assistant":
             messages.append(AIMessage(content=msg.content))
+            
+            # Khôi phục product_list và final_report từ message parts (nếu có)
+            if msg.parts:
+                try:
+                    parts_data = msg.parts if isinstance(msg.parts, dict) else json.loads(msg.parts)
+                    if parts_data.get("product_list"):
+                        restored_product_list = parts_data["product_list"]
+                    if parts_data.get("final_report"):
+                        restored_final_report = parts_data["final_report"]
+                except (json.JSONDecodeError, TypeError):
+                    pass
     
     # Add current message
     messages.append(HumanMessage(content=user_message))
     
-    # Initial state
+    # Xác định report_generated dựa trên việc có khôi phục được data không
+    has_previous_report = restored_product_list is not None and len(restored_product_list) > 0
+    
+    print(f"[CHAT] Restored state: has_previous_report={has_previous_report}, product_count={len(restored_product_list) if restored_product_list else 0}")
+    
+    # Initial state - KHÔI PHỤC product_list và final_report từ session trước
     state = {
         "messages": messages,
         "user_request": user_message,
         "plan": None,
-        "product_list": None,
-        "final_report": None,
-        "report_generated": len(existing_messages) > 0,
+        "product_list": restored_product_list,  # ✅ Khôi phục từ message trước
+        "final_report": restored_final_report,  # ✅ Khôi phục từ message trước
+        "report_generated": has_previous_report,  # ✅ True chỉ khi có data thực sự
         "critique": None,
         "next_agent_to_call": None,
         "next_agent": None,
@@ -84,6 +126,10 @@ async def stream_langgraph_response(
     artifact_id = None
     message_id = str(uuid.uuid4())
     
+    # Variables để lưu state mới sau khi invoke
+    new_product_list = None
+    new_final_report = None
+    
     try:
         # Run synchronously for now (LangGraph async support varies)
         final_state = shopping_graph.invoke(state)
@@ -93,6 +139,15 @@ async def stream_langgraph_response(
             last_msg = final_state["messages"][-1]
             if hasattr(last_msg, 'content'):
                 full_response = last_msg.content
+        
+        # Lưu product_list và final_report mới (nếu có)
+        if final_state.get("product_list"):
+            new_product_list = [
+                p.model_dump() if hasattr(p, 'model_dump') else p 
+                for p in final_state["product_list"]
+            ]
+        if final_state.get("final_report"):
+            new_final_report = final_state["final_report"]
         
         # Send text-start event
         yield f"data: {json.dumps({'type': 'text-start', 'id': message_id})}\n\n"
@@ -128,12 +183,26 @@ async def stream_langgraph_response(
             # Send artifact event
             yield f"data: {json.dumps({'type': 'artifact', 'kind': 'product_report', 'id': str(artifact.id), 'title': artifact.title})}\n\n"
         
-        # Save assistant message
+        # Chuẩn bị parts để lưu state (product_list + final_report)
+        message_parts = None
+        # Ưu tiên lưu state mới, nếu không có thì giữ state cũ
+        product_list_to_save = new_product_list or restored_product_list
+        final_report_to_save = new_final_report or restored_final_report
+        
+        if product_list_to_save or final_report_to_save:
+            # Serialize để xử lý Decimal và các loại không JSON-serializable
+            message_parts = serialize_for_json({
+                "product_list": product_list_to_save,
+                "final_report": final_report_to_save
+            })
+        
+        # Save assistant message với parts chứa state
         assistant_msg = Message(
             id=uuid.uuid4(),
             chat_id=chat.id,
             role="assistant",
             content=full_response,
+            parts=message_parts,  # ✅ Lưu product_list + final_report
             artifact_id=artifact_id
         )
         db.add(assistant_msg)

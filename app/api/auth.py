@@ -42,9 +42,9 @@ async def register(
     from loguru import logger
     
     # DEBUG: Log the received password (remove in production!)
-    logger.info(f"[DEBUG] Register - Email: {user_data.email}")
-    logger.info(f"[DEBUG] Register - Password length: {len(user_data.password)}")
-    logger.info(f"[DEBUG] Register - Password starts with: {user_data.password[:3]}***")
+    # logger.info(f"[DEBUG] Register - Email: {user_data.email}")
+    # logger.info(f"[DEBUG] Register - Password length: {len(user_data.password)}")
+    # logger.info(f"[DEBUG] Register - Password starts with: {user_data.password[:3]}***")
     
     # Check if email exists
     existing_user = db.query(User).filter(User.email == user_data.email).first()
@@ -161,72 +161,18 @@ async def get_me(current_user: User = Depends(get_current_user)):
 
 
 # =============================================================================
-# Guest Session
+# Guest Session - DISABLED
 # =============================================================================
+# Guest feature has been removed. Users must register/login to use the app.
+# The endpoint is kept but returns 410 Gone to inform clients.
 
-@router.post("/guest", response_model=GuestSessionResponse)
-async def create_guest_session(
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db)
-):
+@router.post("/guest")
+async def create_guest_session():
     """
-    Tạo guest session với giới hạn 3 cuộc hội thoại.
+    Guest session feature has been disabled.
+    Users must register or login to use the application.
     """
-    # Check for existing guest from cookie
-    existing_guest = await get_guest_from_cookie(request, db)
-    
-    if existing_guest:
-        # Return existing guest
-        if existing_guest.guest_chat_count >= 3:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Bạn đã sử dụng hết 3 lượt chat miễn phí. Vui lòng đăng ký tài khoản để tiếp tục."
-            )
-        
-        access_token = create_access_token(user_id=existing_guest.id, is_guest=True)
-        
-        return GuestSessionResponse(
-            access_token=access_token,
-            token_type="bearer",
-            user_id=str(existing_guest.id),
-            is_guest=True,
-            chats_remaining=existing_guest.chats_remaining,
-            message=f"Welcome back! You have {existing_guest.chats_remaining} free chats remaining."
-        )
-    
-    # Create new guest user
-    guest_id = uuid.uuid4()
-    new_guest = User(
-        id=guest_id,
-        email=None,
-        password_hash=None,
-        full_name=None,
-        is_guest=True,
-        guest_chat_count=0
-    )
-    
-    db.add(new_guest)
-    db.commit()
-    db.refresh(new_guest)
-    
-    # Create token
-    access_token = create_access_token(user_id=guest_id, is_guest=True)
-    
-    # Set cookie for guest tracking
-    response.set_cookie(
-        key="guest_id",
-        value=str(guest_id),
-        httponly=True,
-        max_age=86400 * 7,  # 7 days
-        samesite="lax"
-    )
-    
-    return GuestSessionResponse(
-        access_token=access_token,
-        token_type="bearer",
-        user_id=str(guest_id),
-        is_guest=True,
-        chats_remaining=3,
-        message="Guest session created. You have 3 free chats."
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Tính năng khách đã bị vô hiệu hóa. Vui lòng đăng ký hoặc đăng nhập để sử dụng."
     )

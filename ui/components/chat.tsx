@@ -263,15 +263,15 @@ export function Chat({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Activate AI Gateway</AlertDialogTitle>
+            <AlertDialogTitle>Kích hoạt AI Gateway</AlertDialogTitle>
             <AlertDialogDescription>
-              This application requires{" "}
-              {process.env.NODE_ENV === "production" ? "the owner" : "you"} to
-              activate Vercel AI Gateway.
+              Ứng dụng này yêu cầu{" "}
+              {process.env.NODE_ENV === "production" ? "chủ sở hữu" : "bạn"}{" "}
+              kích hoạt Vercel AI Gateway.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Hủy</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 window.open(
@@ -281,7 +281,7 @@ export function Chat({
                 window.location.href = "/";
               }}
             >
-              Activate
+              Kích hoạt
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
