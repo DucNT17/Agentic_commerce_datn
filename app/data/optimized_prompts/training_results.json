@@ -1,0 +1,40 @@
+{
+  "timestamp": "2026-01-15T10:44:14.193424",
+  "prompts_optimized": [
+    "comparison_only"
+  ],
+  "iterations": 5,
+  "samples_per_iteration": 5,
+  "results": {
+    "comparison_only": {
+      "best_reward": 1.0,
+      "history": [
+        {
+          "iteration": 1,
+          "avg_reward": 1.0,
+          "template_length": 1297
+        },
+        {
+          "iteration": 2,
+          "avg_reward": 1.0,
+          "template_length": 1672
+        },
+        {
+          "iteration": 3,
+          "avg_reward": 0.9800000000000001,
+          "template_length": 1914
+        },
+        {
+          "iteration": 4,
+          "avg_reward": 0.9800000000000001,
+          "template_length": 2240
+        },
+        {
+          "iteration": 5,
+          "avg_reward": 0.9800000000000001,
+          "template_length": 2417
+        }
+      ]
+    }
+  }
+}

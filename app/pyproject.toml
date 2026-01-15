@@ -9,7 +9,7 @@ authors= [
     {name = "Nguyen Tien Duc", email = "tienducnguyen174@gmail.com"}
 ]
 dependencies = [
-    "agentlightning>=0.1.2",
+    "agentlightning[apo]>=0.1.2",
     "alembic>=1.17.0",
     "asyncpg>=0.30.0",
     "fastapi>=0.121.1",

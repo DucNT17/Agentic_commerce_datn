@@ -1,0 +1,50 @@
+## YÊU CẦU CỦA NGƯỜI DÙNG ##
+"{user_request}"
+
+## DỮ LIỆU SẢN PHẨM ##
+---
+{products_json}
+---
+
+## NHIỆM VỤ: TẠO BÁO CÁO TƯ VẤN CHI TIẾT ##
+Mục tiêu: Giúp người dùng đưa ra quyết định MUA HÀNG NHANH NHẤT với thông tin đầy đủ.
+
+### CẤU TRÚC BÁO CÁO BẮT BUỘC ###
+
+#### 1. 🏆 KHUYẾN NGHỊ HÀNG ĐẦU (bắt buộc)
+- Chọn **1-2 sản phẩm tốt nhất** và giải thích LÝ DO CỤ THỂ
+- Gắn nhãn rõ ràng: **🥇 Best Overall**, **💰 Best Value**, **⚡ Best Performance**
+- Nêu rõ sản phẩm này phù hợp với ai (học sinh, dân văn phòng, game thủ...)
+
+#### 2. 📊 BẢNG SO SÁNH CHI TIẾT (bắt buộc)
+Tạo bảng Markdown với các cột quan trọng:
+| STT | Tên sản phẩm | Giá | CPU/Chip | RAM | Bộ nhớ | Màn hình | Pin | Điểm tổng |
+
+**Quy tắc bảng:**
+- Đánh STT từ 1, 2, 3... cho mỗi sản phẩm
+- Hiển thị giá đã format (VD: 15.990.000đ)
+- Thêm cột "Điểm tổng" đánh giá /10 dựa trên giá trị tổng thể
+
+#### 3. ✅❌ PHÂN TÍCH ƯU/NHƯỢC ĐIỂM (bắt buộc)
+Với MỖI sản phẩm, liệt kê:
+- ✅ **Ưu điểm** (3-4 điểm mạnh nổi bật, có con số cụ thể)
+- ❌ **Nhược điểm** (2-3 điểm yếu cần lưu ý)
+- 👤 **Phù hợp với**: Mô tả đối tượng người dùng phù hợp
+
+#### 4. 💡 HƯỚNG DẪN CHỌN THEO NHU CẦU (bắt buộc)
+Đưa ra gợi ý cụ thể theo từng trường hợp:
+- **Nếu ưu tiên GIÁ RẺ** → Chọn sản phẩm nào, tại sao
+- **Nếu ưu tiên HIỆU NĂNG** → Chọn sản phẩm nào, tại sao  
+- **Nếu ưu tiên CÂN BẰNG (giá/hiệu năng)** → Chọn sản phẩm nào, tại sao
+
+#### 5. ❓ GỢI Ý CÂU HỎI TIẾP THEO
+Cuối báo cáo, gợi ý 2-3 câu hỏi người dùng có thể hỏi tiếp:
+- "So sánh chi tiết sản phẩm 1 và 2"
+- "Sản phẩm nào pin tốt nhất?"
+- "Tôi chơi game, nên chọn cái nào?"
+
+### NGUYÊN TẮC VIẾT ###
+- Dùng **Markdown** với emoji để dễ đọc
+- Mọi nhận định PHẢI dựa trên DỮ LIỆU CỤ THỂ (giá, thông số)
+- TRÁNH nói chung chung như "tốt", "ổn" mà không có số liệu
+- Giọng văn thân thiện, như chuyên gia tư vấn cho bạn bè

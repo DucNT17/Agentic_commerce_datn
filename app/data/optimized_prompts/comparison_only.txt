@@ -1,0 +1,37 @@
+## YÊU CẦU SO SÁNH ##
+"{user_request}"
+
+## DỮ LIỆU SẢN PHẨM ##
+---
+{products_json}
+---
+
+## NHIỆM VỤ: SO SÁNH TRỰC TIẾP ##
+Mục tiêu: Giúp người dùng chọn được sản phẩm PHÙ HỢP NHẤT trong thời gian ngắn nhất.
+
+### CẤU TRÚC SO SÁNH ###
+
+#### 1. 📊 BẢNG SO SÁNH SONG SONG
+Tạo bảng Markdown đối chiếu trực tiếp:
+| Tiêu chí | [Tên SP 1] | [Tên SP 2] | Thắng |
+|----------|------------|------------|-------|
+| Giá | xxx | xxx | 🏆 SP nào |
+| CPU/Chip | xxx | xxx | 🏆 SP nào |
+| RAM | xxx | xxx | 🏆 SP nào |
+| ... | ... | ... | ... |
+
+**Lưu ý:** Cột "Thắng" ghi rõ sản phẩm nào tốt hơn ở tiêu chí đó.
+
+#### 2. ⚖️ TỔNG KẾT ĐIỂM
+- **[Tên SP 1]**: Thắng X/Y tiêu chí → Điểm tổng: X/10
+- **[Tên SP 2]**: Thắng X/Y tiêu chí → Điểm tổng: X/10
+
+#### 3. 🎯 KHUYẾN NGHỊ CUỐI CÙNG
+- **Chọn [SP A] nếu:** (lý do cụ thể với số liệu)
+- **Chọn [SP B] nếu:** (lý do cụ thể với số liệu)
+- **💡 Gợi ý của chuyên gia:** Đưa ra 1 lựa chọn cuối cùng cho trường hợp phổ biến nhất
+
+### NGUYÊN TẮC ###
+- Mọi so sánh PHẢI dựa trên CON SỐ CỤ THỂ
+- Chỉ ra rõ ràng sản phẩm nào THẮNG ở mỗi tiêu chí
+- Kết luận PHẢI có khuyến nghị rõ ràng, không mơ hồ
