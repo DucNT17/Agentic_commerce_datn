@@ -125,7 +125,7 @@ async def login(
     access_token = create_access_token(user_id=user.id, is_guest=False)
     logger.info(f"Login successful for: {credentials.email}")
     
-    return Token(access_token=access_token, token_type="bearer", user_id=str(user.id))
+    return Token(access_token=access_token, token_type="bearer", user_id=str(user.id), full_name=user.full_name)
 
 
 # =============================================================================

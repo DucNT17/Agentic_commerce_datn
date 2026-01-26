@@ -32,6 +32,7 @@ class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user_id: str  # UUID as string for frontend compatibility
+    full_name: Optional[str] = None  # User's full name for display
     expires_in: int = 86400  # 24 hours in seconds
 
 

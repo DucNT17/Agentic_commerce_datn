@@ -9,6 +9,7 @@ __pycache__/
 venv/
 env/
 .venv/
+.python-version
 
 # Testing
 .pytest_cache/

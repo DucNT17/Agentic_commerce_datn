@@ -18,6 +18,7 @@ declare module "next-auth" {
   interface User {
     id?: string;
     email?: string | null;
+    name?: string | null;
     type: UserType;
     accessToken?: string;
   }
@@ -71,6 +72,7 @@ export const {
           return {
             id: data.user_id,
             email: email,
+            name: data.full_name,
             type: "regular" as UserType,
             accessToken: data.access_token,
           };
@@ -85,6 +87,7 @@ export const {
     jwt({ token, user }) {
       if (user) {
         token.id = user.id as string;
+        token.name = user.name;
         token.type = user.type;
         if (user.accessToken) {
           token.accessToken = user.accessToken;
@@ -95,6 +98,7 @@ export const {
     session({ session, token }) {
       if (session.user) {
         session.user.id = token.id;
+        session.user.name = token.name;
         session.user.type = token.type;
         if (token.accessToken) {
           session.user.accessToken = token.accessToken;

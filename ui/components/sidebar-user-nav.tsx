@@ -59,7 +59,7 @@ export function SidebarUserNav({ user }: { user: User }) {
                   width={24}
                 />
                 <span className="text-sm font-medium truncate flex-1 text-left text-zinc-900 dark:text-white" data-testid="user-email">
-                  {isGuest ? "Khách" : user?.email}
+                  {isGuest ? "Khách" : (user?.name || user?.email)}
                 </span>
                 <ChevronUp className="ml-auto size-4 text-zinc-400" />
               </SidebarMenuButton>
