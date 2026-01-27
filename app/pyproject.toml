@@ -22,6 +22,7 @@ dependencies = [
     "langgraph>=1.0.1",
     "loguru>=0.7.3",
     "passlib[bcrypt]>=1.7.4",
+    "pgvector>=0.4.2",
     "psycopg2-binary>=2.9.11",
     "pydantic>=2.12.3",
     "pydantic-settings>=2.11.0",
