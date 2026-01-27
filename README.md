@@ -319,11 +319,11 @@ cd ui && pnpm test:e2e
 
 ---
 
-## 📄 License
+<!-- ## 📄 License
 
 Dự án được phát hành dưới giấy phép [MIT License](LICENSE).
 
----
+--- -->
 
 <div align="center">
 
