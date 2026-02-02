@@ -30,7 +30,7 @@ class MessageResponse(BaseModel):
     id: UUID
     role: str
     content: str
-    parts: Optional[List[MessagePart]] = None
+    parts: Optional[Any] = None  # Can be dict or list depending on storage format
     artifact_id: Optional[UUID] = None
     created_at: datetime
     

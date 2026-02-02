@@ -16,6 +16,11 @@ async function getChatFromFastAPI(
   accessToken?: string
 ) {
   try {
+    // console.log("[DEBUG getChatFromFastAPI] Fetching chat:", id);
+    // console.log("[DEBUG getChatFromFastAPI] userId:", userId);
+    // console.log("[DEBUG getChatFromFastAPI] accessToken exists:", !!accessToken);
+    // console.log("[DEBUG getChatFromFastAPI] FASTAPI_URL:", FASTAPI_URL);
+
     const response = await fetch(`${FASTAPI_URL}/api/chat/${id}`, {
       method: "GET",
       headers: {
@@ -25,7 +30,11 @@ async function getChatFromFastAPI(
       cache: "no-store",
     });
 
+    // console.log("[DEBUG getChatFromFastAPI] Response status:", response.status);
+
     if (!response.ok) {
+      const errorText = await response.text();
+      console.error("[DEBUG getChatFromFastAPI] Error response:", errorText);
       return null;
     }
 
@@ -66,13 +75,22 @@ async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
   }
 
   // Convert messages to UI format
-  const uiMessages = (chat.messages || []).map((m: any) => ({
-    id: m.id,
-    role: m.role,
-    content: m.content,
-    parts: m.parts || [{ type: "text", text: m.content }],
-    createdAt: new Date(m.created_at),
-  }));
+  const uiMessages = (chat.messages || []).map((m: any) => {
+    // Handle parts - it could be array (old format) or dict (new format with product_list/final_report)
+    let messageParts = [{ type: "text", text: m.content }];
+    if (Array.isArray(m.parts)) {
+      messageParts = m.parts;
+    }
+    // If parts is a dict (contains product_list/final_report), we still use text format for display
+
+    return {
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      parts: messageParts,
+      createdAt: new Date(m.created_at),
+    };
+  });
 
   const cookieStore = await cookies();
   const chatModelFromCookie = cookieStore.get("chat-model");

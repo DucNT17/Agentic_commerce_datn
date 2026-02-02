@@ -196,10 +196,11 @@ def _handle_follow_up_query(
    - Nêu tên sản phẩm cụ thể khi so sánh hoặc đề cập.
 4. **TRẢ LỜI CHI TIẾT**:
    - Nếu hỏi về một thuộc tính (RAM, pin, camera...): Liệt kê chi tiết thuộc tính đó của các sản phẩm liên quan.
-   - Nếu hỏi so sánh: Tạo bảng Markdown so sánh các thông số.
+   - Nếu hỏi so sánh: Tạo bảng Markdown so sánh các thông số với TÊN SẢN PHẨM là LINK có thể click `[Tên](url)` và thêm cột HÌNH ẢNH `![](image_url)`.
    - Nếu hỏi ý kiến/gợi ý: Đưa ra lý do cụ thể dựa trên thông số.
    - Nếu hỏi về giá: Đưa ra giá chính xác và so sánh tương đối.
-5. **PHONG CÁCH**: Thân thiện nhưng chuyên nghiệp. Dùng Markdown để format.
+5. **LUÔN LUÔN bao gồm LINK sản phẩm**: Khi đề cập đến sản phẩm, sử dụng format `[Tên sản phẩm](url)` để người dùng có thể click xem chi tiết.
+6. **PHONG CÁCH**: Thân thiện nhưng chuyên nghiệp. Dùng Markdown để format.
 
 **LƯU Ý QUAN TRỌNG**: 
 - KHÔNG trả lời chung chung. Mọi thông tin phải có nguồn từ dữ liệu sản phẩm.
@@ -255,10 +256,15 @@ Mục tiêu: Giúp người dùng đưa ra quyết định MUA HÀNG NHANH NHẤ
 
 #### 2. 📊 BẢNG SO SÁNH CHI TIẾT (bắt buộc)
 Tạo bảng Markdown với các cột quan trọng:
-| STT | Tên sản phẩm | Giá | CPU/Chip | RAM | Bộ nhớ | Màn hình | Pin | Điểm tổng |
+| STT | Hình ảnh | Tên sản phẩm | Giá | CPU/Chip | RAM | Bộ nhớ | Màn hình | Pin | Điểm tổng |
 
-**Quy tắc bảng:**
+**⚠️ QUAN TRỌNG: PHẢI đưa TẤT CẢ sản phẩm vào bảng (tối thiểu 5-10 sản phẩm nếu có). KHÔNG được chỉ hiển thị 2-3 sản phẩm.**
+
+**Quy tắc bảng BẮT BUỘC:**
+- **PHẢI liệt kê TẤT CẢ sản phẩm** trong dữ liệu vào bảng (KHÔNG được bỏ sót)
 - Đánh STT từ 1, 2, 3... cho mỗi sản phẩm
+- **Cột Hình ảnh**: Sử dụng cú pháp Markdown `![](image_url)` với image_url từ dữ liệu sản phẩm
+- **Cột Tên sản phẩm PHẢI là LINK có thể click**: Sử dụng cú pháp `[Tên sản phẩm](url)` với url từ dữ liệu sản phẩm để người dùng có thể click vào xem trang sản phẩm
 - Hiển thị giá đã format (VD: 15.990.000đ)
 - Thêm cột "Điểm tổng" đánh giá /10 dựa trên giá trị tổng thể
 
@@ -333,16 +339,25 @@ Mục tiêu: Giúp người dùng chọn được sản phẩm PHÙ HỢP NHẤT
 
 ### CẤU TRÚC SO SÁNH ###
 
+#### 0. 📷 THÔNG TIN SẢN PHẨM (bắt buộc)
+Với mỗi sản phẩm, hiển thị:
+- **Hình ảnh**: Sử dụng `![](image_url)` để hiển thị ảnh sản phẩm
+- **Tên sản phẩm với LINK**: Sử dụng `[Tên sản phẩm](url)` để người dùng có thể click vào xem trang sản phẩm
+
 #### 1. 📊 BẢNG SO SÁNH SONG SONG
 Tạo bảng Markdown đối chiếu trực tiếp:
-| Tiêu chí | [Tên SP 1] | [Tên SP 2] | Thắng |
+| Tiêu chí | [Tên SP 1](url1) | [Tên SP 2](url2) | Thắng |
 |----------|------------|------------|-------|
+| Hình ảnh | ![](image_url1) | ![](image_url2) | - |
 | Giá | xxx | xxx | 🏆 SP nào |
 | CPU/Chip | xxx | xxx | 🏆 SP nào |
 | RAM | xxx | xxx | 🏆 SP nào |
 | ... | ... | ... | ... |
 
-**Lưu ý:** Cột "Thắng" ghi rõ sản phẩm nào tốt hơn ở tiêu chí đó.
+**Lưu ý QUAN TRỌNG:** 
+- Header của bảng PHẢI có TÊN SẢN PHẨM dạng LINK `[Tên](url)` để click được
+- Dòng đầu tiên trong bảng PHẢI là hình ảnh sản phẩm
+- Cột "Thắng" ghi rõ sản phẩm nào tốt hơn ở tiêu chí đó.
 
 #### 2. ⚖️ TỔNG KẾT ĐIỂM
 - **[Tên SP 1]**: Thắng X/Y tiêu chí → Điểm tổng: X/10

@@ -61,7 +61,9 @@ def data_node(state: AgentState) -> Dict[str, Any]:
         "Phụ kiện": "Accessories"
     }
     
-    # Chiến lược: Kết hợp Brand + Name Keywords + General Keywords + Spec Keywords + Category (English)
+    # Chiến lược: Kết hợp Brand + Name Keywords + Spec Keywords + Category (English)
+    # LƯU Ý: KHÔNG thêm general_keywords vì chúng thường là tiếng Việt (ví dụ: "chụp ảnh", "chơi game")
+    # và không phù hợp với eBay (marketplace tiếng Anh)
     keywords_parts = []
     
     # Thêm brand (thường đã là tiếng Anh)
@@ -72,11 +74,10 @@ def data_node(state: AgentState) -> Dict[str, Any]:
     if plan.get("name_keywords"):
         keywords_parts.extend(plan.get("name_keywords"))
     
-    # Thêm general_keywords
-    if plan.get("general_keywords"):
-        keywords_parts.extend(plan.get("general_keywords"))
+    # KHÔNG thêm general_keywords vào eBay (chúng thường là tiếng Việt)
+    # general_keywords sẽ chỉ được sử dụng cho Local DB search (Tiki, Shopee)
     
-    # Thêm spec_keywords (thông số kỹ thuật)
+    # Thêm spec_keywords (thông số kỹ thuật - thường là tiếng Anh như "RTX 4060", "16GB RAM")
     if plan.get("spec_keywords"):
         keywords_parts.extend(plan.get("spec_keywords"))
     
