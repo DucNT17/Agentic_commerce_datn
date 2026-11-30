@@ -32,7 +32,7 @@ def upgrade() -> None:
     csv_path = migration_dir.parent.parent / "data" / "csv" / "tiki_products_detail.csv"
     
     if not csv_path.exists():
-        print(f"⚠️  Warning: CSV file not found at {csv_path}")
+        print(f"Warning: CSV file not found at {csv_path}")
         print("   Skipping seed data import.")
         return
     
@@ -61,7 +61,7 @@ def upgrade() -> None:
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     )
     
-    print(f"📂 Reading CSV file: {csv_path}")
+    print(f"Reading CSV file: {csv_path}")
     
     products_to_insert = []
     skipped_count = 0
@@ -153,7 +153,7 @@ def upgrade() -> None:
                 
                 except Exception as e:
                     skipped_count += 1
-                    print(f"⚠️  Row {row_num}: Error - {str(e)}, skipping")
+                    print(f"Row {row_num}: Error - {str(e)}, skipping")
                     continue
             
             # Insert các products còn lại
@@ -181,4 +181,4 @@ def downgrade() -> None:
     connection.execute(
         sa.text("DELETE FROM products WHERE source = 'Tiki'")
     )
-    print("✅ Removed seed data (Tiki products)")
+    print("Removed seed data (Tiki products)")
