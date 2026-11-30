@@ -69,10 +69,11 @@ export function AuthForm({
         </Label>
 
         <Input
+          autoComplete="current-password"
           className="bg-zinc-50 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:border-zinc-400 dark:focus:border-zinc-500 focus:ring-zinc-200 dark:focus:ring-zinc-700 rounded-xl h-12 text-md"
           id="password"
           name="password"
-          placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
+          placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)…"
           required
           type="password"
           minLength={6}

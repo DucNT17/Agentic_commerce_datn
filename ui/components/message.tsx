@@ -1,6 +1,7 @@
 "use client";
 import type { UseChatHelpers } from "@ai-sdk/react";
 import equal from "fast-deep-equal";
+import dynamic from "next/dynamic";
 import { memo, useState } from "react";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
@@ -22,7 +23,24 @@ import { MessageActions } from "./message-actions";
 import { MessageEditor } from "./message-editor";
 import { MessageReasoning } from "./message-reasoning";
 import { PreviewAttachment } from "./preview-attachment";
-import { Weather } from "./weather";
+
+// Dynamic import for Weather component (~12KB) - only loads when weather tool is used
+const Weather = dynamic(
+  () => import("./weather").then((mod) => mod.Weather),
+  {
+    loading: () => (
+      <div className="flex w-[min(100%,450px)] animate-pulse flex-col gap-4 rounded-2xl border bg-card p-4">
+        <div className="flex items-center justify-between">
+          <div className="h-6 w-24 rounded bg-muted-foreground/20" />
+          <div className="h-10 w-10 rounded-full bg-muted-foreground/20" />
+        </div>
+        <div className="h-12 w-20 rounded bg-muted-foreground/20" />
+        <div className="h-4 w-32 rounded bg-muted-foreground/20" />
+      </div>
+    ),
+    ssr: false,
+  }
+);
 
 const PurePreviewMessage = ({
   addToolApprovalResponse,
@@ -226,6 +244,7 @@ const PurePreviewMessage = ({
                       {state === "approval-requested" && approvalId && (
                         <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
                           <button
+                            aria-label="Từ chối truy cập thời tiết"
                             className="rounded-md px-3 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground"
                             onClick={() => {
                               addToolApprovalResponse({
@@ -239,6 +258,7 @@ const PurePreviewMessage = ({
                             Deny
                           </button>
                           <button
+                            aria-label="Cho phép truy cập thời tiết"
                             className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground text-sm transition-colors hover:bg-primary/90"
                             onClick={() => {
                               addToolApprovalResponse({
@@ -391,7 +411,7 @@ export const ThinkingMessage = () => {
         <div className="flex w-full flex-col gap-2 md:gap-4">
           <div className="flex items-center gap-1 p-0 text-muted-foreground text-sm">
             <span className="animate-pulse">Đang suy nghĩ</span>
-            <span className="inline-flex">
+            <span className="inline-flex" aria-hidden="true">
               <span className="animate-bounce [animation-delay:0ms]">.</span>
               <span className="animate-bounce [animation-delay:150ms]">.</span>
               <span className="animate-bounce [animation-delay:300ms]">.</span>

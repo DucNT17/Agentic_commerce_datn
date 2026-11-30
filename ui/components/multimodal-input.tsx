@@ -308,6 +308,7 @@ function PureMultimodalInput({
         )}
 
       <input
+        aria-label="Chọn file để đính kèm"
         className="-top-4 -left-4 pointer-events-none fixed size-0.5 opacity-0"
         multiple
         onChange={handleFileChange}
@@ -385,12 +386,13 @@ function PureMultimodalInput({
             <StopButton setMessages={setMessages} stop={stop} />
           ) : (
             <PromptInputSubmit
+              aria-label="Gửi tin nhắn"
               className="size-8 rounded-full bg-primary text-primary-foreground transition-colors duration-200 hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground"
               data-testid="send-button"
               disabled={!input.trim()}
               status={status}
             >
-              <ArrowUpIcon size={14} />
+              <ArrowUpIcon aria-hidden="true" size={14} />
             </PromptInputSubmit>
           )}
         </PromptInputToolbar>
@@ -436,6 +438,7 @@ function PureAttachmentsButton({
 
   return (
     <Button
+      aria-label="Đính kèm file"
       className="aspect-square h-8 rounded-lg p-1 transition-colors hover:bg-accent"
       data-testid="attachments-button"
       disabled={status !== "ready" || isReasoningModel}
@@ -445,7 +448,7 @@ function PureAttachmentsButton({
       }}
       variant="ghost"
     >
-      <PaperclipIcon size={14} style={{ width: 14, height: 14 }} />
+      <PaperclipIcon aria-hidden="true" size={14} style={{ width: 14, height: 14 }} />
     </Button>
   );
 }
@@ -533,6 +536,7 @@ function PureStopButton({
 }) {
   return (
     <Button
+      aria-label="Dừng tạo"
       className="size-7 rounded-full bg-foreground p-1 text-background transition-colors duration-200 hover:bg-foreground/90 disabled:bg-muted disabled:text-muted-foreground"
       data-testid="stop-button"
       onClick={(event) => {
@@ -541,7 +545,7 @@ function PureStopButton({
         setMessages((messages) => messages);
       }}
     >
-      <StopIcon size={14} />
+      <StopIcon aria-hidden="true" size={14} />
     </Button>
   );
 }

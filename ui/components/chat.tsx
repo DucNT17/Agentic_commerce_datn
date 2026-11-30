@@ -2,6 +2,7 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -24,13 +25,33 @@ import type { Vote } from "@/lib/db/schema";
 import { ChatSDKError } from "@/lib/errors";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { fetcher, fetchWithErrorHandlers, generateUUID } from "@/lib/utils";
-import { Artifact } from "./artifact";
 import { useDataStream } from "./data-stream-provider";
 import { Messages } from "./messages";
 import { MultimodalInput } from "./multimodal-input";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
 import { toast } from "./toast";
 import type { VisibilityType } from "./visibility-selector";
+
+// Dynamic import for Artifact component (~17KB) with skeleton loader
+const Artifact = dynamic(
+  () => import("./artifact").then((mod) => mod.Artifact),
+  {
+    loading: () => (
+      <div className="fixed top-0 right-0 z-50 flex h-dvh w-[400px] animate-pulse flex-col bg-muted">
+        <div className="flex flex-row items-start gap-4 p-2">
+          <div className="h-8 w-8 rounded-full bg-muted-foreground/20" />
+          <div className="flex flex-col gap-2">
+            <div className="h-4 w-32 rounded bg-muted-foreground/20" />
+            <div className="h-3 w-24 rounded bg-muted-foreground/20" />
+          </div>
+        </div>
+        <div className="flex-1 bg-background" />
+      </div>
+    ),
+    ssr: false, // Artifact is client-only due to framer-motion and browser APIs
+  }
+);
+
 
 export function Chat({
   id,

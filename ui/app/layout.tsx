@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport = {
-  maximumScale: 1, // Disable auto-zoom on mobile Safari
+  // Note: We no longer set maximumScale: 1 as it disables user zoom (accessibility violation)
 };
 
 const geist = Geist({
