@@ -1,0 +1,43 @@
+name: Backend tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    env:
+      APP_ENV: development
+      JWT_SECRET_KEY: ci-secret-key-with-at-least-32-characters
+      OPENAI_API_KEY: sk-ci-not-used
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Compile check
+        run: uv run python -m compileall -q api agents services graph tools config
+
+      - name: Unit tests
+        run: |
+          uv run pytest \
+            tests/test_scoring_service.py \
+            tests/test_rate_limit.py \
+            tests/test_data_agent.py \
+            -q

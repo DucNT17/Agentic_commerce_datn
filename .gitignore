@@ -1,1 +1,23 @@
+# Environment
 .env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+app/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Next.js generated
+node_modules/
+ui/.next/
+ui/next-env.d.ts
+ui/tsconfig.tsbuildinfo
+
+# OS / editor
+.DS_Store
+Thumbs.db
