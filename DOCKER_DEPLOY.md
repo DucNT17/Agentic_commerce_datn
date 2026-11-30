@@ -11,7 +11,7 @@ Hướng dẫn đóng gói và chạy ứng dụng E-Commerce Agentic AI bằng 
 
 ```
 DATN/
-├── docker-compose.yml      # Orchestration file
+├── docker compose.yml      # Orchestration file
 ├── .env                    # Environment variables
 ├── .env.docker.example     # Template env
 ├── app/
@@ -36,21 +36,24 @@ Các biến cần cấu hình:
 | Biến | Mô tả |
 |------|-------|
 | `POSTGRES_PASSWORD` | Mật khẩu PostgreSQL |
-| `GOOGLE_API_KEY` | API key cho Google Gemini |
-| `JWT_SECRET_KEY` | Secret key cho JWT authentication |
-| `AUTH_SECRET` | Secret key cho Next.js auth |
+| `OPENAI_API_KEY` | API key cho OpenAI (backend dùng ChatOpenAI) |
+| `JWT_SECRET_KEY` | Secret cho JWT, tối thiểu 32 ký tự |
+| `AUTH_SECRET` | Secret cho NextAuth, tối thiểu 32 ký tự |
+| `APP_URL` | URL public của frontend (mặc định http://localhost:3000) |
 
 ### 2. Build và khởi động
 
 ```powershell
 cd d:\Learning\Engineer_Project\DATN
-docker-compose up -d
+docker compose up -d --build
 ```
 
-### 3. Chạy Database Migration
+### 3. Database Migration
+
+Backend container tự chạy `alembic upgrade head` trước khi start uvicorn. Nếu cần chạy thủ công:
 
 ```powershell
-docker-compose exec backend bash -c "cd /code/app && alembic upgrade head"
+docker compose exec backend uv run --directory /code/app alembic upgrade head
 ```
 
 ### 4. Truy cập ứng dụng
@@ -67,64 +70,64 @@ docker-compose exec backend bash -c "cd /code/app && alembic upgrade head"
 ### Kiểm tra trạng thái containers
 
 ```powershell
-docker-compose ps
+docker compose ps
 ```
 
 ### Xem logs
 
 ```powershell
 # Tất cả services
-docker-compose logs -f
+docker compose logs -f
 
 # Chỉ backend
-docker-compose logs -f backend
+docker compose logs -f backend
 
 # Chỉ frontend
-docker-compose logs -f frontend
+docker compose logs -f frontend
 ```
 
 ### Dừng services
 
 ```powershell
-docker-compose down
+docker compose down
 ```
 
 ### Dừng và xóa data (reset database)
 
 ```powershell
-docker-compose down -v
+docker compose down -v
 ```
 
 ### Rebuild sau khi sửa code
 
 ```powershell
-docker-compose up -d --build
+docker compose up -d --build
 ```
 
 ### Rebuild chỉ một service
 
 ```powershell
 # Rebuild backend
-docker-compose up -d --build backend
+docker compose up -d --build backend
 
 # Rebuild frontend
-docker-compose up -d --build frontend
+docker compose up -d --build frontend
 ```
 
 ### Dừng và khởi động lại containers
 
 ```powershell
 # Cách 1: Dừng tạm thời (giữ containers)
-docker-compose stop
+docker compose stop
 
 # Khởi động lại containers đã dừng
-docker-compose start
+docker compose start
 
 # Cách 2: Dừng và xóa containers (giữ data)
-docker-compose down
+docker compose down
 
 # Khởi động lại (tạo containers mới)
-docker-compose up -d
+docker compose up -d
 ```
 
 > 💡 **Lưu ý**: Dữ liệu database được lưu trong volume nên không bị mất khi dùng `down`. Chỉ mất khi dùng `down -v`.
@@ -148,7 +151,7 @@ Tất cả services kết nối qua Docker network `agentic_network`:
 
 ### Volumes
 
-- `postgres_data`: Lưu trữ dữ liệu PostgreSQL persistent
+- `agentic-commerce_postgres_data`: Lưu trữ dữ liệu PostgreSQL persistent
 
 ## 🔧 Troubleshooting
 
@@ -165,7 +168,7 @@ docker logs agentic_backend --tail 100
 # Tìm process đang dùng port
 netstat -ano | findstr :8000
 
-# Hoặc đổi port trong docker-compose.yml
+# Hoặc đổi port trong docker compose.yml
 ports:
   - "8001:8000"  # Host:Container
 ```
@@ -181,7 +184,7 @@ docker system prune -a
 Đảm bảo container `db` đã healthy trước khi backend khởi động:
 
 ```powershell
-docker-compose ps
+docker compose ps
 # db phải hiển thị "healthy"
 ```
 

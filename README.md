@@ -190,12 +190,25 @@ pnpm dev
 ### 🐳 Docker Deployment
 
 ```bash
-# Khởi động toàn bộ hệ thống với Docker Compose
-docker compose up -d
+# 1. Tạo file env và điền secret
+cp .env.docker.example .env
+# Sửa: POSTGRES_PASSWORD, OPENAI_API_KEY, JWT_SECRET_KEY, AUTH_SECRET
 
-# Xem logs
-docker compose logs -f
+# 2. Build + chạy toàn bộ stack (db -> backend -> frontend)
+docker compose up -d --build
+
+# 3. Xem trạng thái / logs
+docker compose ps
+docker compose logs -f backend frontend
+
+# 4. Mở ứng dụng
+# Frontend: http://localhost:3000
+# API docs: http://localhost:8000/docs
+# Health:   http://localhost:8000/health
 ```
+
+Backend container tự chạy `alembic upgrade head` trước khi start uvicorn.
+Dừng hệ thống: `docker compose stop`. Xoá cả dữ liệu DB: `docker compose down -v`.
 
 > 📖 Xem chi tiết tại [DOCKER_DEPLOY.md](DOCKER_DEPLOY.md)
 

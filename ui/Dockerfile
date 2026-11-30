@@ -30,6 +30,14 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
+# Build-time placeholders; real values are injected at runtime by compose.
+ARG AUTH_SECRET=build-time-placeholder
+ARG FASTAPI_URL=http://127.0.0.1:8000
+ARG POSTGRES_URL=postgresql://postgres:postgres@localhost:5432/build
+ENV AUTH_SECRET=$AUTH_SECRET
+ENV FASTAPI_URL=$FASTAPI_URL
+ENV POSTGRES_URL=$POSTGRES_URL
+
 # Build the application
 RUN pnpm build
 
