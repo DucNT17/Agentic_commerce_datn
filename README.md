@@ -151,24 +151,23 @@
 ### 🔧 Backend Setup
 
 ```bash
-# 1. Di chuyển vào thư mục backend
-cd app
-
-# 2. Cài đặt dependencies với uv (khuyến nghị)
-uv sync
+# 1. Cài đặt dependencies (chạy từ thư mục gốc repo)
+uv sync --project app
 
 # Hoặc với pip
-pip install -r requirements.txt
+pip install -r app/requirements.txt
 
-# 3. Cấu hình biến môi trường
-cp .env.example .env
-# Chỉnh sửa file .env với thông tin của bạn
+# 2. Cấu hình biến môi trường
+cp app/.env.example app/.env
+# Chỉnh sửa file app/.env với thông tin của bạn
 
-# 4. Chạy database migrations
+# 3. Chạy database migrations (alembic.ini nằm trong app/)
+cd app
 alembic upgrade head
+cd ..
 
-# 5. Khởi động server
-uvicorn app.api.main:app --reload --host 0.0.0.0 --port 8000
+# 4. Khởi động server từ thư mục gốc để import được package `app`
+uv run --project app uvicorn app.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 ### 🎨 Frontend Setup

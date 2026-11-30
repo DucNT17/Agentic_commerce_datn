@@ -11,7 +11,7 @@
 ## Commands
 | Task | Command |
 |------|---------|
-| Backend dev | `cd app && uvicorn app.api.main:app --reload --port 8000` |
+| Backend dev | `uv run --project app uvicorn app.api.main:app --reload --port 8000` |
 | Migrations | `cd app && alembic upgrade head` |
 | Backend tests | `cd app && uv run pytest` |
 | UI dev | `cd ui && pnpm dev` |
