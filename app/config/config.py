@@ -1,73 +1,130 @@
+import logging
 import os
 from pathlib import Path
 from typing import List
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Load .env from app directory
 env_path = Path(__file__).parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
+DEFAULT_JWT_SECRET = "your-super-secret-key-change-in-production"
+
+
 class AppSettings(BaseSettings):
     """Application-wide settings"""
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(env_path),
         env_file_encoding="utf-8",
         case_sensitive=False,
-        extra="ignore"
+        extra="ignore",
     )
-    
+
     # App Info
     app_name: str = Field(default="E-Commerce Agentic AI", description="Application name")
     app_version: str = Field(default="1.0.0", description="Application version")
     app_env: str = Field(default="development", description="Environment (development/production)")
     debug: bool = Field(default=True, description="Debug mode")
-    
+
     # CORS Settings - for ChatSDK frontend
     cors_origins: List[str] = Field(
         default=["http://localhost:3000", "http://127.0.0.1:3000"],
-        description="Allowed CORS origins"
+        description="Allowed CORS origins",
     )
     cors_allow_credentials: bool = True
-    cors_allow_methods: List[str] = ["*"]
-    cors_allow_headers: List[str] = ["*"]
-    
+    cors_allow_methods: List[str] = Field(
+        default=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        description="Allowed CORS methods (avoid '*' when credentials are enabled)",
+    )
+    cors_allow_headers: List[str] = Field(
+        default=[
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "Origin",
+            "X-Request-ID",
+            "X-User-Id",
+            "X-User-Email",
+        ],
+        description="Allowed CORS headers (avoid '*' when credentials are enabled)",
+    )
+
     # JWT Settings
     jwt_secret_key: str = Field(
-        default="your-super-secret-key-change-in-production",
-        description="Secret key for JWT"
+        default=DEFAULT_JWT_SECRET,
+        description="Secret key for JWT (must be overridden in production)",
     )
     jwt_algorithm: str = "HS256"
     jwt_expire_hours: int = 24
 
+    # Runtime limits
+    request_timeout_seconds: int = Field(
+        default=120,
+        ge=5,
+        description="Hard timeout for a full agent run (seconds)",
+    )
+    usd_to_vnd_rate: float = Field(
+        default=26000.0,
+        gt=0,
+        description="Single source of truth for USD -> VND conversion",
+    )
+
+    # Chat / auth throttling (in-process; use Redis for multi-instance deployments)
+    rate_limit_chat_per_minute: int = Field(default=20, ge=1)
+    rate_limit_auth_per_minute: int = Field(default=10, ge=1)
+
+    # Scoring engine
+    scoring_max_products: int = Field(default=15, ge=1, le=30)
+    scoring_cache_ttl_seconds: int = Field(default=600, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_security(self) -> "AppSettings":
+        weak_secret = (
+            not self.jwt_secret_key
+            or self.jwt_secret_key == DEFAULT_JWT_SECRET
+            or len(self.jwt_secret_key) < 32
+        )
+        if weak_secret:
+            if self.app_env.lower() == "production":
+                raise ValueError(
+                    "JWT_SECRET_KEY must be set to a strong value (>= 32 chars) "
+                    "when APP_ENV=production"
+                )
+            logging.getLogger(__name__).warning(
+                "JWT_SECRET_KEY is weak/default. This is only acceptable in local "
+                "development; set a strong secret before deploying."
+            )
+        if "*" in self.cors_allow_methods or "*" in self.cors_allow_headers:
+            logging.getLogger(__name__).warning(
+                "CORS methods/headers are set to '*'. Prefer an explicit allowlist "
+                "when credentials are enabled."
+            )
+        return self
+
 
 class LLMConfig(BaseSettings):
     """Cấu hình cho LLM - OpenAI"""
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(env_path),
         env_file_encoding="utf-8",
         case_sensitive=False,
-        extra="ignore"
+        extra="ignore",
     )
-    
+
     # OpenAI Configuration
-    openai_api_key: str = Field(
-        default="",
-        description="OpenAI API Key"
-    )
-    openai_model: str = Field(
-        default="gpt-4o-mini",
-        description="OpenAI model name"
-    )
+    openai_api_key: str = Field(default="", description="OpenAI API Key")
+    openai_model: str = Field(default="gpt-4o-mini", description="OpenAI model name")
     openai_temperature: float = Field(
-        default=0.4,
-        description="Temperature for LLM responses"
+        default=0.4, description="Temperature for LLM responses"
     )
     openai_max_tokens: int | None = Field(
-        default=None,
-        description="Maximum tokens for LLM responses"
+        default=None, description="Maximum tokens for LLM responses"
     )
 
 

@@ -1,8 +1,7 @@
 """
 Authentication Dependencies - JWT handling and user extraction
 """
-import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -12,16 +11,14 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models.base import get_db
 from app.models.user import User
 from app.schemas.auth import TokenData
-from dotenv import load_dotenv
 
-load_dotenv()
-
-SECRET_KEY = os.getenv("JWT_SECRET_KEY")
-ALGORITHM = os.getenv("ALGORITHM")
-ACCESS_TOKEN_EXPIRE_HOURS = 24
+SECRET_KEY = settings.jwt_secret_key
+ALGORITHM = settings.jwt_algorithm
+ACCESS_TOKEN_EXPIRE_HOURS = settings.jwt_expire_hours
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -51,9 +48,9 @@ def get_password_hash(password: str) -> str:
 def create_access_token(user_id: UUID, is_guest: bool = False, expires_delta: Optional[timedelta] = None) -> str:
     """Create JWT access token"""
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = datetime.now(timezone.utc) + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
+        expire = datetime.now(timezone.utc) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
     
     to_encode = {
         "sub": str(user_id),
