@@ -1,21 +1,27 @@
 """
 Chat API Router - Main chat endpoints with SSE streaming
 """
+import asyncio
 import json
+import time
 import uuid
 from decimal import Decimal
 from typing import Optional, AsyncGenerator, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Request
 from fastapi.responses import StreamingResponse
+from loguru import logger
 from sqlalchemy.orm import Session
 from langchain_core.messages import HumanMessage, AIMessage
 
+from app.config import settings
 from app.models.base import get_db
 from app.models.user import User
 from app.models.chat import Chat
 from app.models.message import Message
 from app.models.document import Document
+from app.services.rate_limit import check_rate_limit
+
 from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
@@ -66,158 +72,225 @@ def generate_chat_title(first_message: str) -> str:
     return title
 
 
+NODE_STATUS_LABELS = {
+    "manager": "?ang ph?n t?ch y?u c?u",
+    "planner": "?ang l?p k? ho?ch t?m ki?m",
+    "data_agent": "?ang t?m s?n ph?m",
+    "buyer": "?ang ph?n t?ch v? so s?nh",
+}
+
+SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _restore_chat_state(chat: Chat, existing_messages: list) -> tuple:
+    """Read the saved agent state from chats.state, falling back to legacy message.parts."""
+    product_list = None
+    final_report = None
+
+    saved = getattr(chat, "state", None)
+    if isinstance(saved, dict):
+        product_list = saved.get("product_list")
+        final_report = saved.get("final_report")
+
+    if product_list is None:
+        for msg in existing_messages:
+            if msg.role != "assistant" or not msg.parts:
+                continue
+            try:
+                parts_data = msg.parts if isinstance(msg.parts, dict) else json.loads(msg.parts)
+                if parts_data.get("product_list"):
+                    product_list = parts_data["product_list"]
+                if parts_data.get("final_report"):
+                    final_report = parts_data["final_report"]
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+    return product_list, final_report
+
+
 async def stream_langgraph_response(
     chat: Chat,
     user_message: str,
     existing_messages: list,
     db: Session
 ) -> AsyncGenerator[str, None]:
+    """Stream a LangGraph run as SSE without blocking the event loop.
+
+    Graph updates are consumed with ``astream`` so the connection receives
+    progress events while the (sync) agents run in LangGraph's executor, and an
+    overall timeout bounds runaway requests.
     """
-    Stream LangGraph response as SSE events.
-    """
-    # Build state from existing messages
     messages = []
-    
-    # Variables để khôi phục state từ session trước
-    restored_product_list = None
-    restored_final_report = None
-    
     for msg in existing_messages:
         if msg.role == "user":
             messages.append(HumanMessage(content=msg.content))
         elif msg.role == "assistant":
             messages.append(AIMessage(content=msg.content))
-            
-            # Khôi phục product_list và final_report từ message parts (nếu có)
-            if msg.parts:
-                try:
-                    parts_data = msg.parts if isinstance(msg.parts, dict) else json.loads(msg.parts)
-                    if parts_data.get("product_list"):
-                        restored_product_list = parts_data["product_list"]
-                    if parts_data.get("final_report"):
-                        restored_final_report = parts_data["final_report"]
-                except (json.JSONDecodeError, TypeError):
-                    pass
-    
-    # Add current message
     messages.append(HumanMessage(content=user_message))
-    
-    # Xác định report_generated dựa trên việc có khôi phục được data không
-    has_previous_report = restored_product_list is not None and len(restored_product_list) > 0
-    
-    print(f"[CHAT] Restored state: has_previous_report={has_previous_report}, product_count={len(restored_product_list) if restored_product_list else 0}")
-    
-    # Initial state - KHÔI PHỤC product_list và final_report từ session trước
+
+    restored_product_list, restored_final_report = _restore_chat_state(chat, existing_messages)
+    has_previous_report = bool(restored_product_list) and restored_final_report is not None
+    logger.info(
+        "Chat stream start: chat={} restored={} products={}",
+        chat.id,
+        has_previous_report,
+        len(restored_product_list or []),
+    )
+
     state = {
         "messages": messages,
         "user_request": user_message,
         "plan": None,
-        "product_list": restored_product_list,  # ✅ Khôi phục từ message trước
-        "final_report": restored_final_report,  # ✅ Khôi phục từ message trước
-        "report_generated": has_previous_report,  # ✅ True chỉ khi có data thực sự
+        "product_list": restored_product_list,
+        "final_report": restored_final_report,
+        "report_generated": has_previous_report,
         "critique": None,
         "next_agent_to_call": None,
         "next_agent": None,
-        "previous_agent": None
+        "previous_agent": None,
     }
-    
-    # Stream events
-    full_response = ""
-    artifact_id = None
+
     message_id = str(uuid.uuid4())
-    
-    # Variables để lưu state mới sau khi invoke
-    new_product_list = None
-    new_final_report = None
-    
+    started_at = time.perf_counter()
+    final_state = dict(state)
+    final_state["messages"] = list(messages)
+
+    yield _sse({"type": "data-status", "data": {"label": "?ang kh?i ??ng tr? l?"}})
+    yield _sse({"type": "text-start", "id": message_id})
+
     try:
-        # Run synchronously for now (LangGraph async support varies)
-        final_state = shopping_graph.invoke(state)
-        
-        # Get the response
-        if final_state.get("messages"):
-            last_msg = final_state["messages"][-1]
-            if hasattr(last_msg, 'content'):
-                full_response = last_msg.content
-        
-        # Lưu product_list và final_report mới (nếu có)
-        if final_state.get("product_list"):
-            new_product_list = [
-                p.model_dump() if hasattr(p, 'model_dump') else p 
-                for p in final_state["product_list"]
-            ]
-        if final_state.get("final_report"):
-            new_final_report = final_state["final_report"]
-        
-        # Send text-start event
-        yield f"data: {json.dumps({'type': 'text-start', 'id': message_id})}\n\n"
-        
-        # Stream the response in chunks using new format
-        chunk_size = 50
-        for i in range(0, len(full_response), chunk_size):
-            chunk = full_response[i:i+chunk_size]
-            yield f"data: {json.dumps({'type': 'text-delta', 'id': message_id, 'delta': chunk})}\n\n"
-        
-        # Send text-end event
-        yield f"data: {json.dumps({'type': 'text-end', 'id': message_id})}\n\n"
-        
-        # Check if we should create an artifact (product report)
-        if final_state.get("final_report") and final_state.get("product_list"):
-            # Create artifact
-            artifact = Document(
-                id=uuid.uuid4(),
-                user_id=chat.user_id,
-                title=f"Báo cáo: {user_message[:30]}...",
-                content=final_state["final_report"],
-                kind="product_report",
-                artifact_metadata={
-                    "query": user_message,
-                    "product_count": len(final_state.get("product_list", [])),
-                    "plan": final_state.get("plan")
-                }
-            )
-            db.add(artifact)
-            db.commit()
-            artifact_id = artifact.id
-            
-            # Send artifact event
-            yield f"data: {json.dumps({'type': 'artifact', 'kind': 'product_report', 'id': str(artifact.id), 'title': artifact.title})}\n\n"
-        
-        # Chuẩn bị parts để lưu state (product_list + final_report)
-        message_parts = None
-        # Ưu tiên lưu state mới, nếu không có thì giữ state cũ
-        product_list_to_save = new_product_list or restored_product_list
-        final_report_to_save = new_final_report or restored_final_report
-        
-        if product_list_to_save or final_report_to_save:
-            # Serialize để xử lý Decimal và các loại không JSON-serializable
-            message_parts = serialize_for_json({
-                "product_list": product_list_to_save,
-                "final_report": final_report_to_save
-            })
-        
-        # Save assistant message với parts chứa state
-        assistant_msg = Message(
-            id=uuid.uuid4(),
-            chat_id=chat.id,
-            role="assistant",
-            content=full_response,
-            parts=message_parts,  # ✅ Lưu product_list + final_report
-            artifact_id=artifact_id
+        async with asyncio.timeout(settings.request_timeout_seconds):
+            async for update in shopping_graph.astream(state, stream_mode="updates"):
+                if not update:
+                    continue
+                for node, delta in update.items():
+                    if node.startswith("__") or not isinstance(delta, dict):
+                        continue
+                    logger.debug("Chat node update: {}", node)
+                    yield _sse(
+                        {
+                            "type": "data-status",
+                            "data": {
+                                "node": node,
+                                "label": NODE_STATUS_LABELS.get(node, node),
+                            },
+                        }
+                    )
+                    for key, value in delta.items():
+                        if key == "messages" and value:
+                            final_state["messages"].extend(value)
+                        else:
+                            final_state[key] = value
+    except TimeoutError:
+        logger.error(
+            "Chat stream timed out after {}s (chat={})",
+            settings.request_timeout_seconds,
+            chat.id,
         )
-        db.add(assistant_msg)
+        yield _sse({"type": "error", "error": "Y?u c?u x? l? qu? l?u. Vui l?ng th? l?i."})
+        yield _sse({"type": "finish", "finishReason": "error"})
+        return
+    except Exception as exc:  # noqa: BLE001 - stream must terminate cleanly
+        logger.exception("Chat stream failed (chat={}): {}", chat.id, exc)
+        yield _sse({"type": "error", "error": "L?i x? l? y?u c?u. Vui l?ng th? l?i."})
+        yield _sse({"type": "finish", "finishReason": "error"})
+        return
+
+    full_response = ""
+    if final_state.get("messages"):
+        last_msg = final_state["messages"][-1]
+        full_response = getattr(last_msg, "content", "") or ""
+
+    chunk_size = 40
+    for offset in range(0, len(full_response), chunk_size):
+        yield _sse(
+            {
+                "type": "text-delta",
+                "id": message_id,
+                "delta": full_response[offset : offset + chunk_size],
+            }
+        )
+        await asyncio.sleep(0)
+    yield _sse({"type": "text-end", "id": message_id})
+
+    artifact_id = None
+    if final_state.get("final_report") and final_state.get("product_list"):
+        artifact = Document(
+            id=uuid.uuid4(),
+            user_id=chat.user_id,
+            title=f"B?o c?o: {user_message[:30]}...",
+            content=final_state["final_report"],
+            kind="product_report",
+            artifact_metadata={
+                "query": user_message,
+                "product_count": len(final_state.get("product_list", [])),
+                "plan": final_state.get("plan"),
+            },
+        )
+        db.add(artifact)
         db.commit()
-        
-        # Finish event with usage info
-        yield f"data: {json.dumps({'type': 'finish', 'finishReason': 'stop', 'usage': {'inputTokens': {'total': 0}, 'outputTokens': {'total': len(full_response)}}})}\n\n"
-        
-    except Exception as e:
-        import traceback
-        error_detail = traceback.format_exc()
-        print(f"[CHAT ERROR] {error_detail}")
-        error_msg = f"Lỗi xử lý: {str(e)}"
-        yield f"data: {json.dumps({'type': 'error', 'error': error_msg})}\n\n"
-        yield f"data: {json.dumps({'type': 'finish', 'finishReason': 'error'})}\n\n"
+        artifact_id = artifact.id
+        yield _sse(
+            {
+                "type": "artifact",
+                "kind": "product_report",
+                "id": str(artifact.id),
+                "title": artifact.title,
+            }
+        )
+
+    product_list_to_save = final_state.get("product_list") or restored_product_list
+    final_report_to_save = final_state.get("final_report") or restored_final_report
+    if product_list_to_save is not None or final_report_to_save is not None:
+        if product_list_to_save:
+            product_list_to_save = [
+                product.model_dump() if hasattr(product, "model_dump") else product
+                for product in product_list_to_save
+            ]
+        chat.state = serialize_for_json(
+            {
+                "product_list": product_list_to_save,
+                "final_report": final_report_to_save,
+            }
+        )
+        db.add(chat)
+
+    assistant_msg = Message(
+        id=uuid.uuid4(),
+        chat_id=chat.id,
+        role="assistant",
+        content=full_response,
+        parts=None,
+        artifact_id=artifact_id,
+    )
+    db.add(assistant_msg)
+    db.commit()
+
+    elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+    logger.info(
+        "Chat stream done: chat={} chars={} elapsed_ms={}",
+        chat.id,
+        len(full_response),
+        elapsed_ms,
+    )
+    yield _sse(
+        {
+            "type": "finish",
+            "finishReason": "stop",
+            "usage": {
+                "inputTokens": {"total": 0},
+                "outputTokens": {"total": len(full_response)},
+            },
+        }
+    )
 
 
 # =============================================================================
@@ -226,7 +299,8 @@ async def stream_langgraph_response(
 
 @router.post("/chat")
 async def chat_endpoint(
-    request: ChatRequest,
+    request_body: ChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional)
 ):
@@ -234,12 +308,19 @@ async def chat_endpoint(
     Main chat endpoint with SSE streaming.
     Works for both authenticated users and guests.
     """
+    principal = f"user:{current_user.id}" if current_user else f"ip:{request.client.host}"
+    check_rate_limit(
+        f"chat:{principal}",
+        settings.rate_limit_chat_per_minute,
+        window_seconds=60,
+    )
+
     # Get or create chat
     chat = None
     
-    if request.id:
+    if request_body.id:
         # Try to find existing chat
-        chat = db.query(Chat).filter(Chat.id == request.id).first()
+        chat = db.query(Chat).filter(Chat.id == request_body.id).first()
         if not chat:
             # Chat not found - create new chat with provided ID
             # This handles the case when ChatSDK generates a UUID on frontend
@@ -253,9 +334,9 @@ async def chat_endpoint(
                 
                 # Create new chat with the provided ID
                 chat = Chat(
-                    id=request.id,
+                    id=request_body.id,
                     user_id=current_user.id,
-                    title=generate_chat_title(request.messages[0].content) if request.messages else "New Chat"
+                    title=generate_chat_title(request_body.messages[0].content) if request_body.messages else "New Chat"
                 )
                 db.add(chat)
                 
@@ -268,7 +349,7 @@ async def chat_endpoint(
             else:
                 # Anonymous chat (not saved)
                 chat = Chat(
-                    id=request.id,
+                    id=request_body.id,
                     user_id=None,
                     title="Guest Chat"
                 )
@@ -286,7 +367,7 @@ async def chat_endpoint(
             chat = Chat(
                 id=uuid.uuid4(),
                 user_id=current_user.id,
-                title=generate_chat_title(request.messages[0].content) if request.messages else "New Chat"
+                title=generate_chat_title(request_body.messages[0].content) if request_body.messages else "New Chat"
             )
             db.add(chat)
             
@@ -305,10 +386,10 @@ async def chat_endpoint(
             )
     
     # Get last user message
-    if not request.messages:
+    if not request_body.messages:
         raise HTTPException(status_code=400, detail="No messages provided")
     
-    last_message = request.messages[-1]
+    last_message = request_body.messages[-1]
     if last_message.role != "user":
         raise HTTPException(status_code=400, detail="Last message must be from user")
     
@@ -489,7 +570,7 @@ async def create_vote(
     """
     Create or update vote on a message.
     """
-    from models.vote import Vote
+    from app.models.vote import Vote
     
     # Verify message exists
     message = db.query(Message).filter(Message.id == vote_data.message_id).first()
