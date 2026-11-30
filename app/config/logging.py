@@ -31,6 +31,14 @@ class _InterceptHandler(logging.Handler):
 
 def configure_logging(level: str = "INFO") -> None:
     """Configure loguru + stdlib logging for the whole process."""
+    # Windows consoles default to cp1252, which cannot encode emoji/Vietnamese
+    # log messages. Reconfigure once so logging never crashes the request path.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
     logger.remove()
     logger.add(
         sys.stdout,

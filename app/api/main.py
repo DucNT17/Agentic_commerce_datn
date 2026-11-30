@@ -20,9 +20,9 @@ from app.api.chat import router as chat_router
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     configure_logging(level="DEBUG" if settings.debug else "INFO")
-    logger.info("🚀 Starting {} v{}", settings.app_name, settings.app_version)
-    logger.info("📍 Environment: {}", settings.app_env)
-    logger.info("🌐 CORS origins: {}", settings.cors_origins)
+    logger.info("Starting {} v{}", settings.app_name, settings.app_version)
+    logger.info("Environment: {}", settings.app_env)
+    logger.info("CORS origins: {}", settings.cors_origins)
     yield
     logger.info("Shutting down application")
 
