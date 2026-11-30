@@ -3,7 +3,7 @@ Chat Model - Conversation/session management
 """
 import uuid
 from sqlalchemy import Column, String, DateTime, ForeignKey, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from .base import Base
@@ -19,6 +19,10 @@ class Chat(Base):
     # Chat metadata
     title = Column(String(255), default="New Chat", nullable=False)
     visibility = Column(String(20), default="private", nullable=False)  # private, public
+
+    # Agent state snapshot (product_list + final_report) so follow-ups do not
+    # have to rehydrate the whole conversation from messages.parts.
+    state = Column(JSONB, nullable=True)
     
     # Timestamps
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -12,6 +12,7 @@ from sqlalchemy import func, or_, and_, cast, String
 from app.models.product import Product as ProductDBModel # Model CSDL
 from app.schemas.product import ProductRuntime # Schema chuẩn hóa
 from app.models.base import SessionLocal
+from loguru import logger
 
 
 class CustomJSONEncoder(json.JSONEncoder):
@@ -97,30 +98,30 @@ def query_local_database_tool(
     - name_keywords: Từ khóa trong TÊN sản phẩm (ví dụ: 'iPhone 15', 'Galaxy S24') - tìm sản phẩm có tên chứa TẤT CẢ keywords (AND logic)
     - spec_keywords: Tìm kiếm trong thông số kỹ thuật (JSONB) - tìm sản phẩm chứa BẤT KỲ keyword nào (OR logic)
     """
-    print(f"--- TOOL: Bắt đầu tìm kiếm CSDL nội bộ...")
-    print(f"  - Category: {category}")
-    print(f"  - Price range: {min_price} - {max_price} VND")
-    print(f"  - Brand: {brand}")
-    print(f"  - Name keywords: {name_keywords}")
-    print(f"  - Spec keywords: {spec_keywords}")
+    logger.info(f"--- TOOL: Bắt đầu tìm kiếm CSDL nội bộ...")
+    logger.info(f"  - Category: {category}")
+    logger.info(f"  - Price range: {min_price} - {max_price} VND")
+    logger.info(f"  - Brand: {brand}")
+    logger.info(f"  - Name keywords: {name_keywords}")
+    logger.info(f"  - Spec keywords: {spec_keywords}")
     
     db: Session = SessionLocal()
     try:
         # Validation: Kiểm tra min_price <= max_price
         if min_price is not None and max_price is not None and min_price > max_price:
             error_msg = f"Giá trị không hợp lệ: min_price ({min_price}) > max_price ({max_price})"
-            print(f"ERROR: {error_msg}")
+            logger.info(f"ERROR: {error_msg}")
             return json.dumps({"error": error_msg}, ensure_ascii=False, indent=2)
         
         # Validation: Kiểm tra giá không âm
         if min_price is not None and min_price < 0:
             error_msg = f"Giá trị không hợp lệ: min_price ({min_price}) phải >= 0"
-            print(f"ERROR: {error_msg}")
+            logger.info(f"ERROR: {error_msg}")
             return json.dumps({"error": error_msg}, ensure_ascii=False, indent=2)
         
         if max_price is not None and max_price < 0:
             error_msg = f"Giá trị không hợp lệ: max_price ({max_price}) phải >= 0"
-            print(f"ERROR: {error_msg}")
+            logger.info(f"ERROR: {error_msg}")
             return json.dumps({"error": error_msg}, ensure_ascii=False, indent=2)
         
         # Bắt đầu với query cơ bản, chỉ lấy sản phẩm còn hàng
@@ -187,7 +188,7 @@ def query_local_database_tool(
         # Giới hạn số lượng kết quả: 15 sản phẩm từ database
         db_results = query.limit(15).all()
         
-        print(f"  - Tìm thấy {len(db_results)} sản phẩm từ database")
+        logger.info(f"  - Tìm thấy {len(db_results)} sản phẩm từ database")
         
         # Chuẩn hóa kết quả
         normalized_results = [nomalize_db_product(product) for product in db_results]
@@ -197,7 +198,7 @@ def query_local_database_tool(
         
     except Exception as e:
         error_msg = f"Lỗi khi query CSDL: {str(e)}\n{traceback.format_exc()}"
-        print(f"ERROR: {error_msg}")
+        logger.info(f"ERROR: {error_msg}")
         return json.dumps({"error": error_msg}, ensure_ascii=False, indent=2)
     finally:
         db.close()
@@ -222,14 +223,14 @@ def query_ebay_api_tool(
     import asyncio
     from app.services.ebay_service import ebay_service
     
-    print(f"--- TOOL: Bắt đầu tìm kiếm eBay API (với chi tiết)...")
-    print(f"  - Keywords: {keywords}")
-    print(f"  - Price range: {min_price_usd} - {max_price_usd} USD")
+    logger.info(f"--- TOOL: Bắt đầu tìm kiếm eBay API (với chi tiết)...")
+    logger.info(f"  - Keywords: {keywords}")
+    logger.info(f"  - Price range: {min_price_usd} - {max_price_usd} USD")
     
     # Kiểm tra service đã được cấu hình chưa
     if not ebay_service.is_configured:
         error_msg = "eBay API chưa được cấu hình. Cần thêm EBAY_APP_ID + EBAY_CERT_ID vào file .env"
-        print(f"  - ERROR: {error_msg}")
+        logger.info(f"  - ERROR: {error_msg}")
         return json.dumps({"error": error_msg, "products": []}, ensure_ascii=False, indent=2)
     
     try:
@@ -261,11 +262,11 @@ def query_ebay_api_tool(
             result = future.result(timeout=60)  # Timeout 60 giây
         
         if "error" in result and result["error"]:
-            print(f"  - ERROR: {result['error']}")
+            logger.info(f"  - ERROR: {result['error']}")
             return json.dumps(result, cls=CustomJSONEncoder, ensure_ascii=False, indent=2)
         
         products = result.get("products", [])
-        print(f"  - Tìm thấy {len(products)} sản phẩm từ eBay (với chi tiết)")
+        logger.info(f"  - Tìm thấy {len(products)} sản phẩm từ eBay (với chi tiết)")
         
         # Chuẩn hóa kết quả để phù hợp với format chung
         normalized_products = []
@@ -291,5 +292,5 @@ def query_ebay_api_tool(
         
     except Exception as e:
         error_msg = f"Lỗi khi gọi eBay API: {str(e)}\n{traceback.format_exc()}"
-        print(f"  - ERROR: {error_msg}")
+        logger.info(f"  - ERROR: {error_msg}")
         return json.dumps({"error": error_msg, "products": []}, ensure_ascii=False, indent=2)

@@ -7,8 +7,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models.base import get_db
 from app.models.user import User
+from app.services.rate_limit import check_rate_limit
 from app.schemas.auth import (
     UserCreate, 
     UserLogin, 
@@ -34,12 +36,17 @@ router = APIRouter()
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     user_data: UserCreate,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """
     Đăng ký tài khoản mới.
     """
-    from loguru import logger
+    check_rate_limit(
+        f"register:{request.client.host}",
+        settings.rate_limit_auth_per_minute,
+        window_seconds=60,
+    )
     
     # DEBUG: Log the received password (remove in production!)
     # logger.info(f"[DEBUG] Register - Email: {user_data.email}")
@@ -84,13 +91,20 @@ async def register(
 @router.post("/login", response_model=Token)
 async def login(
     credentials: UserLogin,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """
     Đăng nhập và nhận JWT token.
     """
     from loguru import logger
-    
+
+    check_rate_limit(
+        f"login:{request.client.host}",
+        settings.rate_limit_auth_per_minute,
+        window_seconds=60,
+    )
+
     logger.info(f"Login attempt for email: {credentials.email}")
     
     user = db.query(User).filter(User.email == credentials.email).first()
@@ -109,11 +123,7 @@ async def login(
             detail="Email hoặc mật khẩu không đúng"
         )
     
-    logger.info(f"User found, password_hash length: {len(user.password_hash)}")
-    logger.info(f"Password hash starts with: {user.password_hash[:10]}...")
-    
     password_valid = verify_password(credentials.password, user.password_hash)
-    logger.info(f"Password verification result: {password_valid}")
     
     if not password_valid:
         logger.warning(f"Password mismatch for user: {credentials.email}")

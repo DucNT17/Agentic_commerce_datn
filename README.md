@@ -8,7 +8,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.121+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org)
 [![LangGraph](https://img.shields.io/badge/LangGraph-0.4+-7C3AED?style=for-the-badge&logo=langchain&logoColor=white)](https://langchain-ai.github.io/langgraph/)
-[![Google Gemini](https://img.shields.io/badge/Gemini-2.0_Flash-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
+[![OpenAI](https://img.shields.io/badge/OpenAI-GPT--4o--mini-412991?style=for-the-badge&logo=openai&logoColor=white)](https://platform.openai.com/)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
 <p align="center">
@@ -53,7 +53,7 @@
 - **Multi-Agent System** với 3 agents chuyên biệt
 - **LangGraph Workflow** điều phối agents thông minh
 - **Dual Data Sources**: Local DB (Tiki) + eBay API
-- **Google Gemini 2.0 Flash** cho reasoning & generation
+- **OpenAI GPT-4o-mini** (cấu hình qua `OPENAI_MODEL`) cho reasoning & generation
 - **Structured Output** với Pydantic validation
 - **SSE Streaming** response real-time
 - **Intent Classification** 3 cấp độ (greeting, comparison, report)
@@ -129,7 +129,7 @@
 | --------- | --------- |
 | LangChain | ≥0.3      |
 | LangGraph | ≥0.4      |
-| Gemini    | 2.0 Flash |
+| LLM       | OpenAI GPT-4o-mini (configurable) |
 | Pydantic  | ≥2.0      |
 | eBay API  | Browse v1 |
 
@@ -151,24 +151,23 @@
 ### 🔧 Backend Setup
 
 ```bash
-# 1. Di chuyển vào thư mục backend
-cd app
-
-# 2. Cài đặt dependencies với uv (khuyến nghị)
-uv sync
+# 1. Cài đặt dependencies (chạy từ thư mục gốc repo)
+uv sync --project app
 
 # Hoặc với pip
-pip install -r requirements.txt
+pip install -r app/requirements.txt
 
-# 3. Cấu hình biến môi trường
-cp env.example .env
-# Chỉnh sửa file .env với thông tin của bạn
+# 2. Cấu hình biến môi trường
+cp app/.env.example app/.env
+# Chỉnh sửa file app/.env với thông tin của bạn
 
-# 4. Chạy database migrations
+# 3. Chạy database migrations (alembic.ini nằm trong app/)
+cd app
 alembic upgrade head
+cd ..
 
-# 5. Khởi động server
-uvicorn app.api.main:app --reload --host 0.0.0.0 --port 8000
+# 4. Khởi động server từ thư mục gốc để import được package `app`
+uv run --project app uvicorn app.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 ### 🎨 Frontend Setup
@@ -192,10 +191,10 @@ pnpm dev
 
 ```bash
 # Khởi động toàn bộ hệ thống với Docker Compose
-docker-compose up -d
+docker compose up -d
 
 # Xem logs
-docker-compose logs -f
+docker compose logs -f
 ```
 
 > 📖 Xem chi tiết tại [DOCKER_DEPLOY.md](DOCKER_DEPLOY.md)
@@ -208,28 +207,35 @@ docker-compose logs -f
 
 ```env
 # Database
-DATABASE_URL=postgresql://user:password@localhost:5432/agentic_commerce
+DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/agentic_commerce
 
-# Google Gemini API
-GOOGLE_API_KEY=your_google_api_key
+# LLM (OpenAI-compatible)
+OPENAI_API_KEY=your_openai_api_key
+OPENAI_MODEL=gpt-4o-mini
+
+# Auth
+JWT_SECRET_KEY=your_random_secret_at_least_32_chars
 
 # eBay Browse API
 EBAY_APP_ID=your_ebay_app_id
 EBAY_CERT_ID=your_ebay_cert_id
 EBAY_ACCESS_TOKEN=your_ebay_access_token
+
+# Currency
+USD_TO_VND_RATE=26000
 ```
 
 ### Frontend (`ui/.env.local`)
 
 ```env
-# Database (for NextAuth)
-POSTGRES_URL=postgresql://user:password@localhost:5432/agentic_commerce
-
 # NextAuth
 AUTH_SECRET=your_auth_secret_key
 
-# Backend API
-BACKEND_API_URL=http://localhost:8000
+# FastAPI backend used by the Next.js proxy
+FASTAPI_URL=http://localhost:8000
+
+# Only needed if you use the legacy Drizzle schema/scripts
+POSTGRES_URL=postgresql://user:password@localhost:5432/agentic_commerce
 ```
 
 ---
@@ -255,7 +261,7 @@ agentic-commerce/
 │   │   └── ebay_service.py          # eBay API integration
 │   ├── 📁 models/                   # SQLAlchemy models
 │   ├── 📁 schemas/                  # Pydantic schemas
-│   └── 📁 migrations/               # Alembic migrations
+│   └── 📁 migration/                # Alembic migrations
 │
 ├── 📁 ui/                           # Frontend Next.js
 │   ├── 📁 app/                      # Next.js App Router

@@ -18,6 +18,7 @@ Luồng chính:
 from typing import Literal, Dict, Any
 from langgraph.graph import StateGraph, START, END
 from langchain_core.messages import HumanMessage, AIMessage
+from loguru import logger
 
 from app.graph.state import AgentState
 from app.agents.planner_agent import planner_node
@@ -42,13 +43,13 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
     Returns:
         Dict cập nhật state với next_agent_to_call
     """
-    print("---NODE: MANAGER---")
+    logger.info("---NODE: MANAGER---")
     
     messages = state.get("messages", [])
     report_generated = state.get("report_generated", False)
     
     if not messages:
-        print(">>> Manager: Không có messages, kết thúc.")
+        logger.info(">>> Manager: Không có messages, kết thúc.")
         return {"next_agent_to_call": "end"}
     
     # Lấy tin nhắn cuối cùng
@@ -59,8 +60,8 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
     if report_generated:
         product_list = state.get("product_list", [])
         product_count = len(product_list) if product_list else 0
-        print(f">>> Manager: report_generated=True, product_count={product_count}")
-        print(f">>> Manager: Chuyển đến Buyer để xử lý follow-up cho: {user_input[:80]}...")
+        logger.info(f">>> Manager: report_generated=True, product_count={product_count}")
+        logger.info(f">>> Manager: Chuyển đến Buyer để xử lý follow-up cho: {user_input[:80]}...")
         return {
             "next_agent_to_call": "buyer",
             "user_request": user_input
@@ -68,11 +69,11 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
     
     # Phân tích intent của người dùng
     intent = _analyze_user_intent(user_input)
-    print(f">>> Manager: Intent phân tích = {intent}")
+    logger.info(f">>> Manager: Intent phân tích = {intent}")
     
     if intent == "shopping_report":
         # Mức 3: Tìm kiếm theo tiêu chí -> Tạo báo cáo đầy đủ
-        print(">>> Manager: Mức 3 - Shopping Report. Chuyển đến Planner.")
+        logger.info(">>> Manager: Mức 3 - Shopping Report. Chuyển đến Planner.")
         return {
             "next_agent_to_call": "planner",
             "user_request": user_input,
@@ -80,7 +81,7 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
         }
     elif intent == "product_comparison":
         # Mức 2: So sánh sản phẩm cụ thể -> So sánh trực tiếp
-        print(">>> Manager: Mức 2 - Product Comparison. Chuyển đến Planner.")
+        logger.info(">>> Manager: Mức 2 - Product Comparison. Chuyển đến Planner.")
         return {
             "next_agent_to_call": "planner",
             "user_request": user_input,
@@ -88,7 +89,7 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
         }
     elif intent == "greeting":
         # Mức 1: Chào hỏi -> Trả lời trực tiếp và kết thúc
-        print(">>> Manager: Mức 1 - Greeting. Trả lời ngắn gọn.")
+        logger.info(">>> Manager: Mức 1 - Greeting. Trả lời ngắn gọn.")
         greeting_response = _generate_greeting_response(user_input)
         return {
             "next_agent_to_call": "end",
@@ -104,7 +105,7 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
         }
     else:
         # Mặc định -> Planner (xử lý như shopping_report)
-        print(">>> Manager: Unknown intent, mặc định xử lý như Shopping Report.")
+        logger.info(">>> Manager: Unknown intent, mặc định xử lý như Shopping Report.")
         return {
             "next_agent_to_call": "planner",
             "user_request": user_input,
@@ -190,7 +191,7 @@ def route_after_manager(state: AgentState) -> Literal["planner", "buyer", "end"]
     Xác định node tiếp theo dựa trên next_agent_to_call.
     """
     next_agent = state.get("next_agent_to_call", "end")
-    print(f">>> Routing after Manager: next_agent = {next_agent}")
+    logger.info(f">>> Routing after Manager: next_agent = {next_agent}")
     
     if next_agent == "planner":
         return "planner"
@@ -206,7 +207,7 @@ def route_after_buyer(state: AgentState) -> Literal["manager", "end"]:
     Kiểm tra nếu buyer yêu cầu chuyển về manager (yêu cầu mới).
     """
     next_agent = state.get("next_agent", "")
-    print(f">>> Routing after Buyer: next_agent = {next_agent}")
+    logger.info(f">>> Routing after Buyer: next_agent = {next_agent}")
     
     if next_agent == "manager":
         return "manager"
@@ -319,7 +320,10 @@ def create_initial_state(user_message: str) -> AgentState:
         "product_list": None,
         "final_report": None,
         "critique": None,
+        "report_generated": False,
         "next_agent_to_call": None,
+        "next_agent": None,
+        "previous_agent": None,
         "intent_level": None
     }
 
