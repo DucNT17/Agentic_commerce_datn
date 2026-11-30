@@ -7,6 +7,7 @@ including serialization, filtering, and summarization.
 
 import json
 from typing import List, Any
+from loguru import logger
 
 
 def serialize_products(product_list: List[Any]) -> str:
@@ -28,7 +29,7 @@ def serialize_products(product_list: List[Any]) -> str:
     Example:
         >>> products = [Product(name="Laptop", price=1000)]
         >>> json_str = serialize_products(products)
-        >>> print(json_str)
+        >>> logger.info(json_str)
         [{"name": "Laptop", "price": 1000}]
     """
     if not product_list:
@@ -54,7 +55,7 @@ def serialize_products(product_list: List[Any]) -> str:
         return json.dumps(serializable_list, indent=2, ensure_ascii=False, default=str)
     except Exception as e:
         # Fallback: ép kiểu string
-        print(f"Warning: Failed to serialize products: {e}")
+        logger.info(f"Warning: Failed to serialize products: {e}")
         return str(product_list)
 
 
@@ -87,7 +88,7 @@ def filter_products_by_indices(product_list: List[Any], indices: List[int]) -> L
         if 0 <= list_idx < len(product_list):
             filtered.append(product_list[list_idx])
         else:
-            print(f"Warning: Index {idx} out of range (product list has {len(product_list)} items)")
+            logger.info(f"Warning: Index {idx} out of range (product list has {len(product_list)} items)")
     
     return filtered
 
@@ -111,7 +112,7 @@ def get_product_summary_for_analysis(product_list: List[Any]) -> str:
     Example:
         >>> products = [Product(name="Laptop A"), Product(name="Laptop B")]
         >>> summary = get_product_summary_for_analysis(products)
-        >>> print(summary)
+        >>> logger.info(summary)
         1. Laptop A
         2. Laptop B
     """

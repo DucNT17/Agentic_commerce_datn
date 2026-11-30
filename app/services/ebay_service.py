@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from dotenv import load_dotenv
 from pydantic import BaseModel
+from loguru import logger
 
 # Load .env from app directory (same directory as this file's parent)
 env_path = Path(__file__).parent.parent / ".env"
@@ -110,7 +111,7 @@ class EbayService:
             bool: True nếu thành công, False nếu thất bại
         """
         if not self.config.app_id or not self.config.cert_id:
-            print("ERROR: Missing EBAY_APP_ID or EBAY_CERT_ID for OAuth")
+            logger.info("ERROR: Missing EBAY_APP_ID or EBAY_CERT_ID for OAuth")
             return False
         
         token_url = f"{self.config.api_base_url}/identity/v1/oauth2/token"
@@ -135,15 +136,15 @@ class EbayService:
                 self.config.access_token = token_data.get("access_token", "")
                 expires_in = token_data.get("expires_in", 7200)  # Default 2 hours
                 self.config.token_expires_at = datetime.now() + timedelta(seconds=expires_in - 300)  # 5 phút buffer
-                print(f"✓ eBay OAuth token refreshed, expires in {expires_in}s")
+                logger.info(f"✓ eBay OAuth token refreshed, expires in {expires_in}s")
                 return True
             else:
-                print(f"ERROR: Failed to refresh eBay token: {response.status_code}")
-                print(f"Response: {response.text}")
+                logger.info(f"ERROR: Failed to refresh eBay token: {response.status_code}")
+                logger.info(f"Response: {response.text}")
                 return False
                 
         except Exception as e:
-            print(f"ERROR: Exception while refreshing eBay token: {e}")
+            logger.info(f"ERROR: Exception while refreshing eBay token: {e}")
             return False
     
     async def _ensure_valid_token(self) -> bool:
@@ -308,7 +309,7 @@ class EbayService:
             
             elif response.status_code == 401:
                 # Token expired, try refresh
-                print("eBay token expired, attempting refresh...")
+                logger.info("eBay token expired, attempting refresh...")
                 if await self._refresh_access_token():
                     # Retry request
                     headers["Authorization"] = f"Bearer {self.config.access_token}"
@@ -340,7 +341,7 @@ class EbayService:
                 }
                 
         except Exception as e:
-            print(f"ERROR: Exception during eBay search: {e}")
+            logger.info(f"ERROR: Exception during eBay search: {e}")
             return {
                 "error": f"Exception: {str(e)}",
                 "products": [],
@@ -486,7 +487,7 @@ class EbayService:
         for product in products:
             item_id = product.get("item_id")
             if item_id:
-                print(f"  Fetching details for: {product.get('title', '')[:40]}...")
+                logger.info(f"  Fetching details for: {product.get('title', '')[:40]}...")
                 details = await self.get_item_details(item_id, marketplace)
                 
                 if "error" not in details:
