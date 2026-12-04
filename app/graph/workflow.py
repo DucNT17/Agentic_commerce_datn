@@ -26,6 +26,7 @@ from app.agents.data_agent import data_node
 from app.agents.buyer_agent import buyer_node
 from app.agents.critic_agent import critic_node
 from app.config import llm
+from app.config.config import extract_text_content
 
 
 # ==============================================================================
@@ -147,7 +148,7 @@ LƯU Ý QUAN TRỌNG:
 Chỉ trả về một từ, không giải thích."""
 
     response = llm.invoke(prompt)
-    result = response.content.strip().lower().replace('"', '').replace("'", "")
+    result = extract_text_content(response.content).strip().lower().replace('"', '').replace("'", "")
     
     valid_intents = ["shopping_report", "product_comparison", "greeting", "out_of_scope", "unknown"]
     return result if result in valid_intents else "unknown"
@@ -365,7 +366,7 @@ def run_shopping_assistant(user_message: str) -> str:
     # Lấy response cuối cùng
     if final_state.get("messages"):
         last_message = final_state["messages"][-1]
-        return last_message.content if hasattr(last_message, 'content') else str(last_message)
+        return extract_text_content(last_message.content) if hasattr(last_message, 'content') else str(last_message)
     
     return "Xin lỗi, đã có lỗi xảy ra trong quá trình xử lý."
 

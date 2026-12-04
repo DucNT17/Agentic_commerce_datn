@@ -81,18 +81,31 @@ def embed_text(text: str) -> Optional[List[float]]:
 
     from app.config import llm_settings
 
-    api_key = llm_settings.openai_api_key
-    if not api_key or api_key.startswith("sk-ci") or api_key == "your_openai_api_key_here":
-        return None
-
+    provider = (llm_settings.llm_provider or "openai").strip().lower()
     try:
-        from langchain_openai import OpenAIEmbeddings
+        if provider == "google":
+            google_key = llm_settings.google_api_key
+            if not google_key or google_key.startswith("your_"):
+                return None
+            from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-        client = OpenAIEmbeddings(
-            model=llm_settings.openai_embedding_model,
-            api_key=api_key,
-        )
-        vector = client.embed_query(cleaned)
+            client = GoogleGenerativeAIEmbeddings(
+                model=llm_settings.google_embedding_model,
+                google_api_key=google_key,
+            )
+            vector = client.embed_query(cleaned, output_dimensionality=EMBEDDING_DIM)
+        else:
+            api_key = llm_settings.openai_api_key
+            if not api_key or api_key.startswith("sk-ci") or api_key == "your_openai_api_key_here":
+                return None
+            from langchain_openai import OpenAIEmbeddings
+
+            client = OpenAIEmbeddings(
+                model=llm_settings.openai_embedding_model,
+                api_key=api_key,
+            )
+            vector = client.embed_query(cleaned)
+
         if not vector or len(vector) != EMBEDDING_DIM:
             return None
         with _EMBED_CACHE_LOCK:

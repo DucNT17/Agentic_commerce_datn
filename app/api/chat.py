@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from langchain_core.messages import HumanMessage, AIMessage
 
 from app.config import settings
+from app.config.config import extract_text_content
 from app.models.base import get_db
 from app.models.user import User
 from app.models.chat import Chat
@@ -288,8 +289,8 @@ async def stream_langgraph_response(
                     tags = metadata.get("tags") or [] if isinstance(metadata, dict) else []
                     if "buyer_response" not in tags:
                         continue
-                    token = getattr(msg_chunk, "content", "")
-                    if not isinstance(token, str) or not token:
+                    token = extract_text_content(getattr(msg_chunk, "content", ""))
+                    if not token:
                         continue
                     if not text_started:
                         yield _sse({"type": "text-start", "id": message_id})
@@ -356,7 +357,7 @@ async def stream_langgraph_response(
     full_response = ""
     if final_state.get("messages"):
         last_msg = final_state["messages"][-1]
-        full_response = getattr(last_msg, "content", "") or ""
+        full_response = extract_text_content(getattr(last_msg, "content", ""))
     if not full_response and streamed_chunks:
         full_response = "".join(streamed_chunks)
 

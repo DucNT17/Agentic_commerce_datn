@@ -16,15 +16,27 @@ from app.services.embedding_service import build_product_embedding_text
 
 
 def backfill_embeddings(batch_size: int = 32, force: bool = False) -> int:
-    if not llm_settings.openai_api_key:
-        raise RuntimeError("OPENAI_API_KEY is required to generate embeddings.")
+    provider = (llm_settings.llm_provider or "openai").strip().lower()
+    if provider == "google":
+        if not llm_settings.google_api_key:
+            raise RuntimeError("GOOGLE_API_KEY is required when LLM_PROVIDER=google.")
+        from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-    from langchain_openai import OpenAIEmbeddings
+        embedder = GoogleGenerativeAIEmbeddings(
+            model=llm_settings.google_embedding_model,
+            google_api_key=llm_settings.google_api_key,
+        )
+        embed_batch = lambda texts: embedder.embed_documents(texts, output_dimensionality=1536)
+    else:
+        if not llm_settings.openai_api_key:
+            raise RuntimeError("OPENAI_API_KEY is required to generate embeddings.")
+        from langchain_openai import OpenAIEmbeddings
 
-    embedder = OpenAIEmbeddings(
-        model=llm_settings.openai_embedding_model,
-        api_key=llm_settings.openai_api_key,
-    )
+        embedder = OpenAIEmbeddings(
+            model=llm_settings.openai_embedding_model,
+            api_key=llm_settings.openai_api_key,
+        )
+        embed_batch = embedder.embed_documents
 
     db = SessionLocal()
     updated = 0
@@ -33,12 +45,12 @@ def backfill_embeddings(batch_size: int = 32, force: bool = False) -> int:
         if not force:
             query = query.filter(Product.embedding.is_(None))
         products: List[Product] = query.order_by(Product.id).all()
-        logger.info("Found {} products to embed (force={})", len(products), force)
+        logger.info("Found {} products to embed (provider={}, force={})", len(products), provider, force)
 
         for start in range(0, len(products), batch_size):
             batch = products[start : start + batch_size]
             texts = [build_product_embedding_text(p) for p in batch]
-            vectors = embedder.embed_documents(texts)
+            vectors = embed_batch(texts)
             for product, vec in zip(batch, vectors):
                 product.embedding = vec
             db.commit()

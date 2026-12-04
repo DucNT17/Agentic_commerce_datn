@@ -10,9 +10,25 @@ from fastapi import HTTPException
 
 from app.api.chat import NEXT_STAGE_LABELS, NODE_STATUS_LABELS, assert_chat_write_access
 from app.api.documents import _assert_document_owner
-from app.config import settings
+from app.config import extract_text_content, settings
 from app.services import ebay_service as ebay_module
 from app.services.ebay_service import EbayService, clear_shared_ebay_token
+
+
+def test_extract_text_content_handles_str_and_gemini_blocks():
+    assert extract_text_content("hello") == "hello"
+    assert (
+        extract_text_content(
+            [
+                {"type": "text", "text": "Xin chào "},
+                {"type": "thinking", "thinking": "ignored"},
+                {"type": "text", "text": "bạn!"},
+            ]
+        )
+        == "Xin chào bạn!"
+    )
+    assert extract_text_content([]) == ""
+    assert extract_text_content(None) == ""
 
 
 def test_status_labels_are_clean_vietnamese_utf8():

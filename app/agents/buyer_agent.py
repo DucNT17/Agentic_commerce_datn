@@ -7,6 +7,7 @@ from typing import List, Optional, Dict, Any, Literal
 
 from app.graph.state import AgentState
 from app.config import llm, settings
+from app.config.config import extract_text_content
 from app.services.scoring_service import (
     ScoringError,
     detect_category,
@@ -289,8 +290,9 @@ def _handle_follow_up_query(
     
     chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
+    response_text = extract_text_content(response.content)
     
-    output: Dict[str, Any] = {"messages": [response]}
+    output: Dict[str, Any] = {"messages": [AIMessage(content=response_text)]}
     if reranked_scores is not None:
         output["scored_products"] = reranked_scores
     if updated_weights is not None:
@@ -443,14 +445,15 @@ Cuối báo cáo, gợi ý 2-3 câu hỏi người dùng có thể hỏi tiếp 
     
     chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
+    report_text = extract_text_content(response.content)
     
     return {
-        "final_report": response.content,
+        "final_report": report_text,
         "report_generated": True,
         "scored_products": scored_list,
         "scoring_weights": active_weights,
         "scoring_profile_label": profile_label,
-        "messages": [response]
+        "messages": [AIMessage(content=report_text)]
     }
 
 
@@ -558,14 +561,15 @@ Cột "Thắng" ghi tên SP thắng ở tiêu chí đó. Điểm số lấy CHÍ
     
     chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
+    report_text = extract_text_content(response.content)
     
     return {
-        "final_report": response.content,
+        "final_report": report_text,
         "report_generated": True,
         "scored_products": scored_list,
         "scoring_weights": active_weights,
         "scoring_profile_label": profile_label,
-        "messages": [response]
+        "messages": [AIMessage(content=report_text)]
     }
 
 

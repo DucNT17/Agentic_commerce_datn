@@ -53,9 +53,13 @@ services:
       # Database - connect to docker postgres
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-agentic_commerce}
       REDIS_URL: redis://redis:6379/0
-      # API Keys (from .env file)
+      # LLM Provider & API Keys (from .env file)
+      LLM_PROVIDER: ${LLM_PROVIDER:-google}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      GOOGLE_MODEL: ${GOOGLE_MODEL:-gemini-3.5-flash}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       EBAY_APP_ID: ${EBAY_APP_ID}
       EBAY_CERT_ID: ${EBAY_CERT_ID}
       EBAY_ACCESS_TOKEN: ${EBAY_ACCESS_TOKEN}

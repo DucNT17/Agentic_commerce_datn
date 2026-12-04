@@ -128,7 +128,7 @@ class AppSettings(BaseSettings):
 
 
 class LLMConfig(BaseSettings):
-    """Cấu hình cho LLM - OpenAI"""
+    """Cấu hình cho LLM (hỗ trợ Google AI Studio Gemini và OpenAI-compatible)."""
 
     model_config = SettingsConfigDict(
         env_file=str(env_path),
@@ -137,8 +137,29 @@ class LLMConfig(BaseSettings):
         extra="ignore",
     )
 
-    # OpenAI Configuration
+    # Provider selection: "google" or "openai"
+    llm_provider: str = Field(
+        default="openai",
+        description="LLM provider ('google' for Google AI Studio Gemini, 'openai' for OpenAI-compatible)",
+    )
+
+    # Google AI Studio (Gemini) Configuration
+    google_api_key: str = Field(default="", description="Google AI Studio API Key")
+    google_model: str = Field(
+        default="gemini-3.5-flash",
+        description="Google Gemini model name",
+    )
+    google_embedding_model: str = Field(
+        default="models/gemini-embedding-001",
+        description="Google embedding model for pgvector hybrid search",
+    )
+
+    # OpenAI / OpenAI-compatible Configuration
     openai_api_key: str = Field(default="", description="OpenAI API Key")
+    openai_base_url: str | None = Field(
+        default=None,
+        description="Optional base URL for OpenAI-compatible providers (OpenRouter, Groq, Ollama, etc.)",
+    )
     openai_model: str = Field(default="gpt-4o-mini", description="OpenAI model name")
     openai_embedding_model: str = Field(
         default="text-embedding-3-small",
@@ -152,16 +173,54 @@ class LLMConfig(BaseSettings):
     )
 
 
+def extract_text_content(content: object) -> str:
+    """Normalize AIMessage / AIMessageChunk content (str or list of text blocks) to plain str."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                text = block.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "".join(parts)
+    return str(content) if content is not None else ""
+
+
+def create_llm(cfg: LLMConfig):
+    """Instantiate the configured chat model (Google Gemini or OpenAI)."""
+    provider = (cfg.llm_provider or "openai").strip().lower()
+    if provider == "google":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        google_key = cfg.google_api_key or os.getenv("GOOGLE_API_KEY") or ""
+        kwargs = {
+            "model": cfg.google_model,
+            "temperature": cfg.openai_temperature,
+            "google_api_key": google_key,
+        }
+        if cfg.openai_max_tokens is not None:
+            kwargs["max_output_tokens"] = cfg.openai_max_tokens
+        return ChatGoogleGenerativeAI(**kwargs)
+
+    api_key = cfg.openai_api_key or os.getenv("OPENAI_API_KEY") or ""
+    kwargs = {
+        "model": cfg.openai_model,
+        "temperature": cfg.openai_temperature,
+        "max_tokens": cfg.openai_max_tokens,
+        "api_key": api_key,
+    }
+    if cfg.openai_base_url:
+        kwargs["base_url"] = cfg.openai_base_url
+    return ChatOpenAI(**kwargs)
+
+
 # Initialize settings
 settings = AppSettings()
 llm_settings = LLMConfig()
 
-# Create LLM instance - OpenAI
-api_key = llm_settings.openai_api_key or os.getenv("OPENAI_API_KEY") or ""
-
-llm = ChatOpenAI(
-    model=llm_settings.openai_model,
-    temperature=llm_settings.openai_temperature,
-    max_tokens=llm_settings.openai_max_tokens,
-    api_key=api_key,
-)
+# Create LLM instance based on LLM_PROVIDER
+llm = create_llm(llm_settings)
