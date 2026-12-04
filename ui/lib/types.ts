@@ -34,6 +34,15 @@ export type AgentStatusPayload = {
   label: string;
 };
 
+export type AgentActivityStep = {
+  id: string;
+  label: string;
+  status: "running" | "done" | "error";
+  kind: "agent" | "tool";
+  tool?: string | null;
+  detail?: string | null;
+};
+
 export type ArtifactSummaryPayload = {
   id: string;
   title: string;
@@ -75,6 +84,7 @@ export type CustomUIDataTypes = {
   finish: null;
   "chat-title": string;
   status: AgentStatusPayload;
+  activity: AgentActivityStep;
   artifact: ArtifactSummaryPayload;
   products: CommerceResultsPayload;
 };

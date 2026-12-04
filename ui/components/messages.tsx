@@ -6,6 +6,7 @@ import { initialArtifactData, useArtifact } from "@/hooks/use-artifact";
 import { useMessages } from "@/hooks/use-messages";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
+import { AgentActivityTimeline } from "./agent-activity";
 import { CommerceResults } from "./commerce-results";
 import { useDataStream } from "./data-stream-provider";
 import { Greeting } from "./greeting";
@@ -45,10 +46,14 @@ function PureMessages({
     status,
   });
 
-  const { agentStatus, latestArtifact, latestProducts } = useDataStream();
+  const { agentStatus, activitySteps, latestArtifact, latestProducts } =
+    useDataStream();
   const { setArtifact } = useArtifact();
 
+  const isWorking = status === "submitted" || status === "streaming";
   const lastMessage = messages.at(-1);
+  const lastAssistantIndex =
+    lastMessage?.role === "assistant" ? messages.length - 1 : -1;
   const hasAssistantTextStarted =
     lastMessage?.role === "assistant" &&
     Boolean(
@@ -80,31 +85,55 @@ function PureMessages({
           {messages.length === 0 && <Greeting />}
 
           {messages.map((message, index) => (
-            <PreviewMessage
-              addToolApprovalResponse={addToolApprovalResponse}
-              chatId={chatId}
-              isLoading={
-                status === "streaming" && messages.length - 1 === index
-              }
-              isReadonly={isReadonly}
-              key={message.id}
-              message={message}
-              regenerate={regenerate}
-              requiresScrollPadding={
-                hasSentMessage && index === messages.length - 1
-              }
-              setMessages={setMessages}
-              vote={
-                votes
-                  ? votes.find((vote) => vote.messageId === message.id)
-                  : undefined
-              }
-            />
+            <div className="flex flex-col gap-3" key={message.id}>
+              {index === lastAssistantIndex && activitySteps.length > 0 && (
+                <div className="pl-0 md:pl-11">
+                  <AgentActivityTimeline
+                    fallbackLabel={agentStatus?.label}
+                    isRunning={isWorking}
+                    steps={activitySteps}
+                  />
+                </div>
+              )}
+
+              <PreviewMessage
+                addToolApprovalResponse={addToolApprovalResponse}
+                chatId={chatId}
+                isLoading={
+                  status === "streaming" && messages.length - 1 === index
+                }
+                isReadonly={isReadonly}
+                message={message}
+                regenerate={regenerate}
+                requiresScrollPadding={
+                  hasSentMessage && index === messages.length - 1
+                }
+                setMessages={setMessages}
+                vote={
+                  votes
+                    ? votes.find((vote) => vote.messageId === message.id)
+                    : undefined
+                }
+              />
+            </div>
           ))}
 
-          {showThinkingStatus && (
-            <ThinkingMessage label={agentStatus?.label} />
-          )}
+          {lastAssistantIndex === -1 &&
+            (activitySteps.length > 0 || showThinkingStatus) && (
+              <div className="flex flex-col gap-3">
+                {activitySteps.length > 0 ? (
+                  <div className="pl-0 md:pl-11">
+                    <AgentActivityTimeline
+                      fallbackLabel={agentStatus?.label}
+                      isRunning={isWorking}
+                      steps={activitySteps}
+                    />
+                  </div>
+                ) : (
+                  <ThinkingMessage label={agentStatus?.label} />
+                )}
+              </div>
+            )}
 
           {status === "ready" && latestProducts && (
             <div className="pl-0 md:pl-11">

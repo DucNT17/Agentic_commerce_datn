@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from loguru import logger
 
+from app.graph.activity import emit_activity
 from app.graph.state import AgentState
 
 _MARKDOWN_LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\((https?://[^)\s]+)\)")
@@ -167,6 +168,14 @@ def critic_node(state: AgentState) -> Dict[str, Any]:
     )
 
     critique_text = "; ".join(audit["issues"]) if audit["issues"] else None
+    emit_activity(
+        "critic",
+        "Kiểm định độ xác thực link & điểm số",
+        status="done",
+        kind="tool",
+        tool="grounding-critic",
+        detail=f"Độ xác thực dữ liệu: {round(audit['grounding_score'] * 100)}%",
+    )
     logger.info(
         "Critic audit done: grounding_score={} verified_urls={} issues={}",
         audit["grounding_score"],

@@ -13,6 +13,7 @@ export function DataStreamHandler() {
     dataStream,
     setDataStream,
     setAgentStatus,
+    upsertActivityStep,
     setLatestArtifact,
     setLatestProducts,
   } = useDataStream();
@@ -29,6 +30,12 @@ export function DataStreamHandler() {
     setDataStream([]);
 
     for (const delta of newDeltas) {
+      // Handle granular agent & tool activity timeline updates
+      if (delta.type === "data-activity") {
+        upsertActivityStep(delta.data);
+        continue;
+      }
+
       // Handle live multi-agent progress status
       if (delta.type === "data-status") {
         setAgentStatus(delta.data);
@@ -117,6 +124,7 @@ export function DataStreamHandler() {
     artifact,
     setDataStream,
     setAgentStatus,
+    upsertActivityStep,
     setLatestArtifact,
     setLatestProducts,
     mutate,

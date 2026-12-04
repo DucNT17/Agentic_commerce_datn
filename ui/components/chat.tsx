@@ -90,15 +90,17 @@ export function Chat({
   const {
     setDataStream,
     setAgentStatus,
+    setActivitySteps,
     setLatestArtifact,
     setLatestProducts,
   } = useDataStream();
 
   useEffect(() => {
     setAgentStatus(null);
+    setActivitySteps([]);
     setLatestArtifact(null);
     setLatestProducts(null);
-  }, [id, setAgentStatus, setLatestArtifact, setLatestProducts]);
+  }, [id, setAgentStatus, setActivitySteps, setLatestArtifact, setLatestProducts]);
 
   const [input, setInput] = useState<string>("");
   const [showCreditCardAlert, setShowCreditCardAlert] = useState(false);
@@ -213,6 +215,15 @@ export function Chat({
       window.history.replaceState({}, "", `/chat/${id}`);
     }
   }, [query, sendMessage, hasAppendedQuery, id]);
+
+  // Reset per-turn live trace/cards whenever a new user request starts
+  useEffect(() => {
+    if (status === "submitted") {
+      setActivitySteps([]);
+      setLatestProducts(null);
+      setLatestArtifact(null);
+    }
+  }, [status, setActivitySteps, setLatestProducts, setLatestArtifact]);
 
   const { data: votes } = useSWR<Vote[]>(
     messages.length >= 2 ? `/api/vote?chatId=${id}` : null,

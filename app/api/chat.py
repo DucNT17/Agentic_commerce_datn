@@ -282,9 +282,21 @@ async def stream_langgraph_response(
         async with asyncio.timeout(settings.request_timeout_seconds):
             async for mode, payload in shopping_graph.astream(
                 state,
-                stream_mode=["updates", "messages"],
+                stream_mode=["updates", "messages", "custom"],
             ):
-                if mode == "messages":
+                if mode == "custom" and isinstance(payload, dict):
+                    yield _sse({"type": "data-activity", "data": payload})
+                    if payload.get("label"):
+                        yield _sse(
+                            {
+                                "type": "data-status",
+                                "data": {
+                                    "node": payload.get("id"),
+                                    "label": payload["label"],
+                                },
+                            }
+                        )
+                elif mode == "messages":
                     msg_chunk, metadata = payload
                     tags = metadata.get("tags") or [] if isinstance(metadata, dict) else []
                     if "buyer_response" not in tags:
@@ -341,16 +353,22 @@ async def stream_langgraph_response(
             settings.request_timeout_seconds,
             chat.id,
         )
-        if text_started:
-            yield _sse({"type": "text-end", "id": message_id})
-        yield _sse({"type": "error", "error": "Yêu cầu xử lý quá lâu. Vui lòng thử lại."})
+        timeout_msg = "Xin lỗi, yêu cầu xử lý quá lâu do máy chủ AI phản hồi chậm. Vui lòng thử lại sau giây lát."
+        if not text_started:
+            yield _sse({"type": "text-start", "id": message_id})
+            yield _sse({"type": "text-delta", "id": message_id, "delta": timeout_msg})
+        yield _sse({"type": "text-end", "id": message_id})
+        yield _sse({"type": "error", "errorText": timeout_msg})
         yield _sse({"type": "finish", "finishReason": "error"})
         return
     except Exception as exc:  # noqa: BLE001 - stream must terminate cleanly
         logger.exception("Chat stream failed (chat={}): {}", chat.id, exc)
-        if text_started:
-            yield _sse({"type": "text-end", "id": message_id})
-        yield _sse({"type": "error", "error": "Lỗi xử lý yêu cầu. Vui lòng thử lại."})
+        error_msg = "Xin lỗi, hệ thống AI đang gặp gián đoạn tạm thời. Vui lòng thử lại sau giây lát."
+        if not text_started:
+            yield _sse({"type": "text-start", "id": message_id})
+            yield _sse({"type": "text-delta", "id": message_id, "delta": error_msg})
+        yield _sse({"type": "text-end", "id": message_id})
+        yield _sse({"type": "error", "errorText": error_msg})
         yield _sse({"type": "finish", "finishReason": "error"})
         return
 

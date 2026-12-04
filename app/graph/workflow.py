@@ -20,6 +20,7 @@ from langgraph.graph import StateGraph, START, END
 from langchain_core.messages import HumanMessage, AIMessage
 from loguru import logger
 
+from app.graph.activity import emit_activity
 from app.graph.state import AgentState
 from app.agents.planner_agent import planner_node
 from app.agents.data_agent import data_node
@@ -64,14 +65,36 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
         product_count = len(product_list) if product_list else 0
         logger.info(f">>> Manager: report_generated=True, product_count={product_count}")
         logger.info(f">>> Manager: Chuyển đến Buyer để xử lý follow-up cho: {user_input[:80]}...")
+        emit_activity(
+            "manager",
+            "Phân tích ngữ cảnh câu hỏi tiếp theo",
+            status="done",
+            kind="agent",
+            detail=f"Đang sử dụng {product_count} sản phẩm từ báo cáo trước",
+        )
         return {
             "next_agent_to_call": "buyer",
             "user_request": user_input
         }
     
+    emit_activity("manager", "Phân tích ý định yêu cầu", status="running", kind="agent")
     # Phân tích intent của người dùng
     intent = _analyze_user_intent(user_input)
     logger.info(f">>> Manager: Intent phân tích = {intent}")
+    intent_labels = {
+        "shopping_report": "Tư vấn & lập báo cáo mua sắm",
+        "product_comparison": "So sánh trực tiếp sản phẩm",
+        "greeting": "Chào hỏi",
+        "out_of_scope": "Ngoài phạm vi mua sắm điện tử",
+        "unknown": "Tư vấn mua sắm tổng quát",
+    }
+    emit_activity(
+        "manager",
+        "Phân tích ý định yêu cầu",
+        status="done",
+        kind="agent",
+        detail=intent_labels.get(intent, intent),
+    )
     
     if intent == "shopping_report":
         # Mức 3: Tìm kiếm theo tiêu chí -> Tạo báo cáo đầy đủ

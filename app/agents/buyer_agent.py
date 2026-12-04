@@ -5,6 +5,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any, Literal
 
+from app.graph.activity import emit_activity
 from app.graph.state import AgentState
 from app.config import llm, settings
 from app.config.config import extract_text_content
@@ -178,6 +179,14 @@ def _handle_follow_up_query(
             custom_weights=follow_up_analysis.re_rank_weights,
             user_request=user_message,
         )
+        emit_activity(
+            "rerank",
+            "Xếp hạng lại sản phẩm theo trọng số mới",
+            status="running",
+            kind="tool",
+            tool="weighted-scoring-engine",
+            detail=updated_profile_label,
+        )
         if existing_scored_products:
             reranked_scores = rerank_scored_products(existing_scored_products, category, updated_weights)
         else:
@@ -186,6 +195,18 @@ def _handle_follow_up_query(
             except ScoringError as exc:
                 logger.warning("Buyer [follow-up rerank]: scoring unavailable: {}", exc)
                 reranked_scores = []
+        emit_activity(
+            "rerank",
+            "Xếp hạng lại sản phẩm theo trọng số mới",
+            status="done",
+            kind="tool",
+            tool="weighted-scoring-engine",
+            detail=(
+                f"Top #1: {reranked_scores[0]['product_name']} ({reranked_scores[0]['weighted_total']}/10)"
+                if reranked_scores
+                else updated_profile_label
+            ),
+        )
 
         if reranked_scores:
             table = format_scores_for_prompt(
@@ -288,9 +309,21 @@ def _handle_follow_up_query(
         ("human", prompt_content)
     ])
     
+    emit_activity(
+        "buyer_followup",
+        "Tổng hợp câu trả lời theo dữ liệu sản phẩm",
+        status="running",
+        kind="agent",
+    )
     chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
     response_text = extract_text_content(response.content)
+    emit_activity(
+        "buyer_followup",
+        "Tổng hợp câu trả lời theo dữ liệu sản phẩm",
+        status="done",
+        kind="agent",
+    )
     
     output: Dict[str, Any] = {"messages": [AIMessage(content=response_text)]}
     if reranked_scores is not None:
@@ -334,11 +367,31 @@ def _generate_initial_report(
     
     # --- Bước 3 & 4: LLM chấm điểm + Python tính tổng ---
     logger.info("Buyer: scoring {} products", len(product_list))
+    emit_activity(
+        "scoring",
+        "Chấm điểm đa tiêu chí & xếp hạng trọng số",
+        status="running",
+        kind="tool",
+        tool="weighted-scoring-engine",
+        detail=f"{len(product_list)} sản phẩm • {profile_label}",
+    )
     try:
         scored_list = score_products_with_llm(product_list, category, weights=active_weights)
     except ScoringError as exc:
         logger.warning("Buyer: scoring unavailable, falling back to data-only report: {}", exc)
         scored_list = []
+    emit_activity(
+        "scoring",
+        "Chấm điểm đa tiêu chí & xếp hạng trọng số",
+        status="done",
+        kind="tool",
+        tool="weighted-scoring-engine",
+        detail=(
+            f"Top #1: {scored_list[0]['product_name'][:45]} ({scored_list[0]['weighted_total']}/10)"
+            if scored_list
+            else "Chuyển sang so sánh trực tiếp theo thông số"
+        ),
+    )
     scores_table = format_scores_for_prompt(
         scored_list,
         category,
@@ -443,9 +496,21 @@ Cuối báo cáo, gợi ý 2-3 câu hỏi người dùng có thể hỏi tiếp 
         ("human", prompt_content)
     ])
     
+    emit_activity(
+        "buyer_write",
+        "Tổng hợp báo cáo tư vấn & so sánh chi tiết",
+        status="running",
+        kind="agent",
+    )
     chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
     report_text = extract_text_content(response.content)
+    emit_activity(
+        "buyer_write",
+        "Tổng hợp báo cáo tư vấn & so sánh chi tiết",
+        status="done",
+        kind="agent",
+    )
     
     return {
         "final_report": report_text,
@@ -484,11 +549,31 @@ def _generate_comparison_only(
         profile_label,
         len(product_list),
     )
+    emit_activity(
+        "scoring",
+        "Chấm điểm tiêu chí các sản phẩm so sánh",
+        status="running",
+        kind="tool",
+        tool="weighted-scoring-engine",
+        detail=f"{len(product_list)} sản phẩm • {profile_label}",
+    )
     try:
         scored_list = score_products_with_llm(product_list, category, weights=active_weights)
     except ScoringError as exc:
         logger.warning("Buyer [comparison]: scoring unavailable: {}", exc)
         scored_list = []
+    emit_activity(
+        "scoring",
+        "Chấm điểm tiêu chí các sản phẩm so sánh",
+        status="done",
+        kind="tool",
+        tool="weighted-scoring-engine",
+        detail=(
+            f"Dẫn đầu: {scored_list[0]['product_name'][:45]} ({scored_list[0]['weighted_total']}/10)"
+            if scored_list
+            else "So sánh trực tiếp theo thông số"
+        ),
+    )
     scores_table = format_scores_for_prompt(
         scored_list,
         category,
@@ -559,9 +644,21 @@ Cột "Thắng" ghi tên SP thắng ở tiêu chí đó. Điểm số lấy CHÍ
         ("human", prompt_content)
     ])
     
+    emit_activity(
+        "buyer_compare",
+        "Tổng hợp bảng so sánh & khuyến nghị cuối cùng",
+        status="running",
+        kind="agent",
+    )
     chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
     report_text = extract_text_content(response.content)
+    emit_activity(
+        "buyer_compare",
+        "Tổng hợp bảng so sánh & khuyến nghị cuối cùng",
+        status="done",
+        kind="agent",
+    )
     
     return {
         "final_report": report_text,

@@ -1,6 +1,7 @@
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 from typing import Literal, List, Optional, Dict, Any
+from app.graph.activity import emit_activity
 from app.graph.state import AgentState
 from app.config import llm
 
@@ -328,7 +329,7 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
   - `"battery_first"`: ưu tiên pin trâu, dùng lâu
   - `"budget_value"`: giá rẻ, tiết kiệm, đáng tiền nhất trong tầm giá
   - `"balanced"`: nhu cầu cân bằng chung
-- Nếu người dùng nêu rõ % ưu tiên cho tiêu chí cụ thể (VD: *"ưu tiên pin 40%, camera 30%"*), điền `custom_weights: {"battery": 0.4, "camera": 0.3}` (các key hợp lệ: `performance`, `ram`, `storage`, `display`, `battery`, `value`, `build`, `camera`, `ram_storage`, `portability`).
+- Nếu người dùng nêu rõ % ưu tiên cho tiêu chí cụ thể (VD: *"ưu tiên pin 40%, camera 30%"*), điền `custom_weights: {{"battery": 0.4, "camera": 0.3}}` (các key hợp lệ: `performance`, `ram`, `storage`, `display`, `battery`, `value`, `build`, `camera`, `ram_storage`, `portability`).
 
 ---
 
@@ -354,7 +355,34 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
     else:
         user_input = state.get('user_request', '') # Lấy từ user_request nếu messages rỗng
 
+    emit_activity(
+        "planner",
+        "Lập kế hoạch tìm kiếm & trích xuất tiêu chí",
+        status="running",
+        kind="agent",
+    )
     result = chain.invoke({"input": user_input})
-    
+    plan_dict = result.model_dump()
+
+    plan_parts: List[str] = []
+    if plan_dict.get("category"):
+        plan_parts.append(str(plan_dict["category"]))
+    if plan_dict.get("brand"):
+        plan_parts.append(f"Hãng: {plan_dict['brand']}")
+    if plan_dict.get("max_price"):
+        plan_parts.append(f"<= {plan_dict['max_price'] // 1_000_000}tr")
+    if plan_dict.get("scoring_profile"):
+        plan_parts.append(f"Hồ sơ: {plan_dict['scoring_profile']}")
+    if plan_dict.get("comparison_targets"):
+        plan_parts.append(f"So sánh {len(plan_dict['comparison_targets'])} sản phẩm")
+
+    emit_activity(
+        "planner",
+        "Lập kế hoạch tìm kiếm & trích xuất tiêu chí",
+        status="done",
+        kind="agent",
+        detail=" • ".join(plan_parts) if plan_parts else "Đã tạo kế hoạch tìm kiếm",
+    )
+
     # Trả về một dict để cập nhật vào 'plan' trong AgentState
-    return {"plan": result.model_dump()}
+    return {"plan": plan_dict}

@@ -146,12 +146,23 @@ class LLMConfig(BaseSettings):
     # Google AI Studio (Gemini) Configuration
     google_api_key: str = Field(default="", description="Google AI Studio API Key")
     google_model: str = Field(
-        default="gemini-3.5-flash",
+        default="gemini-3.5-flash-lite",
         description="Google Gemini model name",
     )
     google_embedding_model: str = Field(
         default="models/gemini-embedding-001",
         description="Google embedding model for pgvector hybrid search",
+    )
+    llm_timeout_seconds: int = Field(
+        default=45,
+        ge=5,
+        description="Per-call HTTP timeout for LLM requests (seconds)",
+    )
+    llm_max_retries: int = Field(
+        default=2,
+        ge=0,
+        le=6,
+        description="Max retry attempts on transient LLM errors (keep low to avoid long hangs)",
     )
 
     # OpenAI / OpenAI-compatible Configuration
@@ -201,6 +212,8 @@ def create_llm(cfg: LLMConfig):
             "model": cfg.google_model,
             "temperature": cfg.openai_temperature,
             "google_api_key": google_key,
+            "max_retries": cfg.llm_max_retries,
+            "timeout": cfg.llm_timeout_seconds,
         }
         if cfg.openai_max_tokens is not None:
             kwargs["max_output_tokens"] = cfg.openai_max_tokens

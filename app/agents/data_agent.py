@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from loguru import logger
 
 from app.config import settings
+from app.graph.activity import emit_activity
 from app.graph.state import AgentState
 from app.schemas.product import ProductRuntime
 from app.tools.product_tools import query_local_database_tool, query_ebay_api_tool
@@ -293,6 +294,14 @@ def data_node(state: AgentState) -> Dict[str, Any]:
 
     # --- Local DB (per target + automatic self-correction relaxation when too sparse) ---
     logger.info("Data agent: querying local DB ({} target(s))", len(targets))
+    emit_activity(
+        "tool_local_db",
+        "Tìm kiếm CSDL nội bộ (Tiki/Lazada + Hybrid Search)",
+        status="running",
+        kind="tool",
+        tool="local-db-search-tool",
+        detail=f"{len(targets)} truy vấn • danh mục: {plan.get('category') or 'Tất cả'}",
+    )
     min_threshold = 1 if len(targets) > 1 else settings.min_search_results_before_relax
     local_buckets: List[List[Dict[str, Any]]] = []
     for target in targets:
@@ -312,6 +321,22 @@ def data_node(state: AgentState) -> Dict[str, Any]:
                     break
         local_buckets.append(bucket)
     local_data = _interleave_buckets(local_buckets) if len(local_buckets) > 1 else (local_buckets[0] if local_buckets else [])
+    emit_activity(
+        "tool_local_db",
+        "Tìm kiếm CSDL nội bộ (Tiki/Lazada + Hybrid Search)",
+        status="done",
+        kind="tool",
+        tool="local-db-search-tool",
+        detail=f"Tìm thấy {len(local_data)} sản phẩm",
+    )
+    if relaxation_notes:
+        emit_activity(
+            "relaxation",
+            "Tự động nới lỏng bộ lọc tìm kiếm",
+            status="done",
+            kind="agent",
+            detail="; ".join(relaxation_notes),
+        )
 
     # --- eBay (parallel across targets/queries, bounded) ---
     queries: List[str] = []
@@ -323,6 +348,14 @@ def data_node(state: AgentState) -> Dict[str, Any]:
     ebay_buckets: Dict[str, List[Dict[str, Any]]] = {q: [] for q in queries}
     if queries:
         logger.info("Data agent: querying eBay ({} queries)", len(queries))
+        emit_activity(
+            "tool_ebay",
+            "Tìm kiếm sản phẩm quốc tế qua eBay API",
+            status="running",
+            kind="tool",
+            tool="ebay-api-search-tool",
+            detail=", ".join(queries[:3]),
+        )
         with ThreadPoolExecutor(max_workers=min(EBAY_MAX_WORKERS, len(queries))) as pool:
             futures = {
                 pool.submit(_search_ebay, query, min_price_usd, max_price_usd): query
@@ -341,6 +374,15 @@ def data_node(state: AgentState) -> Dict[str, Any]:
         if len(ordered_ebay_buckets) > 1
         else (ordered_ebay_buckets[0] if ordered_ebay_buckets else [])
     )
+    if queries:
+        emit_activity(
+            "tool_ebay",
+            "Tìm kiếm sản phẩm quốc tế qua eBay API",
+            status="done",
+            kind="tool",
+            tool="ebay-api-search-tool",
+            detail=f"Tìm thấy {len(ebay_data)} sản phẩm",
+        )
 
     # --- Normalize + dedupe ---
     merged = dedupe_products(local_data + ebay_data)
