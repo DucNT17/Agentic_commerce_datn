@@ -215,7 +215,7 @@ def _handle_follow_up_query(
         ("human", prompt_content)
     ])
     
-    chain = prompt | llm
+    chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
     
     return {"messages": [response]}
@@ -337,7 +337,7 @@ Cuối báo cáo, gợi ý 2-3 câu hỏi người dùng có thể hỏi tiếp.
         ("human", prompt_content)
     ])
     
-    chain = prompt | llm
+    chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
     
     return {
@@ -432,7 +432,7 @@ Cột "Thắng" ghi tên SP thắng ở tiêu chí đó. Điểm số lấy CHÍ
         ("human", prompt_content)
     ])
     
-    chain = prompt | llm
+    chain = prompt | llm.with_config(tags=["buyer_response"])
     response = chain.invoke({})
     
     return {

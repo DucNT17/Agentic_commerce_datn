@@ -1,5 +1,7 @@
-import os
+import asyncio
 import base64
+import os
+import threading
 import httpx
 from pathlib import Path
 from typing import Optional, List, Dict, Any
@@ -9,9 +11,24 @@ from dotenv import load_dotenv
 from pydantic import BaseModel
 from loguru import logger
 
+from app.config import settings
+
 # Load .env from app directory (same directory as this file's parent)
 env_path = Path(__file__).parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
+
+# Shared in-process OAuth token cache across EbayService instances/threads
+_SHARED_TOKEN_LOCK = threading.Lock()
+_SHARED_ACCESS_TOKEN: str = ""
+_SHARED_TOKEN_EXPIRES_AT: Optional[datetime] = None
+
+
+def clear_shared_ebay_token() -> None:
+    """Reset shared OAuth token cache (useful in tests)."""
+    global _SHARED_ACCESS_TOKEN, _SHARED_TOKEN_EXPIRES_AT
+    with _SHARED_TOKEN_LOCK:
+        _SHARED_ACCESS_TOKEN = ""
+        _SHARED_TOKEN_EXPIRES_AT = None
 
 
 class EbayConfig(BaseModel):
@@ -73,7 +90,7 @@ class EbayService:
             dev_id=os.getenv("EBAY_DEV_ID", ""),
             cert_id=os.getenv("EBAY_CERT_ID", ""),
             access_token=os.getenv("EBAY_ACCESS_TOKEN", ""),
-            usd_to_vnd_rate=float(os.getenv("USD_TO_VND_RATE", "26000")),
+            usd_to_vnd_rate=settings.usd_to_vnd_rate,
             use_sandbox=False
         )
         self._http_client: Optional[httpx.AsyncClient] = None
@@ -133,10 +150,16 @@ class EbayService:
             
             if response.status_code == 200:
                 token_data = response.json()
-                self.config.access_token = token_data.get("access_token", "")
+                new_token = token_data.get("access_token", "")
                 expires_in = token_data.get("expires_in", 7200)  # Default 2 hours
-                self.config.token_expires_at = datetime.now() + timedelta(seconds=expires_in - 300)  # 5 phút buffer
-                logger.info(f"✓ eBay OAuth token refreshed, expires in {expires_in}s")
+                expires_at = datetime.now() + timedelta(seconds=expires_in - 300)  # 5 phút buffer
+                self.config.access_token = new_token
+                self.config.token_expires_at = expires_at
+                with _SHARED_TOKEN_LOCK:
+                    global _SHARED_ACCESS_TOKEN, _SHARED_TOKEN_EXPIRES_AT
+                    _SHARED_ACCESS_TOKEN = new_token
+                    _SHARED_TOKEN_EXPIRES_AT = expires_at
+                logger.info("eBay OAuth token refreshed, expires in {}s", expires_in)
                 return True
             else:
                 logger.info(f"ERROR: Failed to refresh eBay token: {response.status_code}")
@@ -148,8 +171,19 @@ class EbayService:
             return False
     
     async def _ensure_valid_token(self) -> bool:
-        """Đảm bảo có access token hợp lệ"""
-        # Nếu đã có token và chưa hết hạn
+        """Đảm bảo có access token hợp lệ (ưu tiên dùng lại token cache dùng chung)."""
+        # Kiểm tra cache dùng chung giữa các thread/instance
+        with _SHARED_TOKEN_LOCK:
+            if (
+                _SHARED_ACCESS_TOKEN
+                and _SHARED_TOKEN_EXPIRES_AT is not None
+                and datetime.now() < _SHARED_TOKEN_EXPIRES_AT
+            ):
+                self.config.access_token = _SHARED_ACCESS_TOKEN
+                self.config.token_expires_at = _SHARED_TOKEN_EXPIRES_AT
+                return True
+
+        # Nếu đã có token trên instance và chưa hết hạn
         if self.config.access_token:
             if self.config.token_expires_at is None or datetime.now() < self.config.token_expires_at:
                 return True
@@ -482,20 +516,26 @@ class EbayService:
         if not products:
             return {"products": [], "total": 0}
         
-        # Bước 2: Lấy chi tiết cho mỗi sản phẩm
-        detailed_products = []
-        for product in products:
+        # Bước 2: Lấy chi tiết song song (giới hạn concurrency tránh chạm rate limit eBay)
+        semaphore = asyncio.Semaphore(5)
+
+        async def _fetch_one(product: Dict[str, Any]) -> Dict[str, Any]:
             item_id = product.get("item_id")
-            if item_id:
-                logger.info(f"  Fetching details for: {product.get('title', '')[:40]}...")
-                details = await self.get_item_details(item_id, marketplace)
-                
-                if "error" not in details:
-                    detailed_products.append(details)
-                else:
-                    # Nếu không lấy được chi tiết, giữ thông tin cơ bản
-                    product["specifications"] = {}
-                    detailed_products.append(product)
+            if not item_id:
+                product["specifications"] = {}
+                return product
+            async with semaphore:
+                logger.debug("Fetching eBay details for: {}", product.get("title", "")[:40])
+                try:
+                    details = await self.get_item_details(item_id, marketplace)
+                    if isinstance(details, dict) and "error" not in details:
+                        return details
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Failed fetching eBay details for {}: {}", item_id, exc)
+                product["specifications"] = {}
+                return product
+
+        detailed_products = list(await asyncio.gather(*(_fetch_one(p) for p in products)))
         
         return {
             "products": detailed_products,

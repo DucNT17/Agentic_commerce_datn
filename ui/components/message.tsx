@@ -394,7 +394,7 @@ export const PreviewMessage = memo(
   }
 );
 
-export const ThinkingMessage = () => {
+export const ThinkingMessage = ({ label }: { label?: string }) => {
   return (
     <div
       className="group/message fade-in w-full animate-in duration-300"
@@ -410,7 +410,7 @@ export const ThinkingMessage = () => {
 
         <div className="flex w-full flex-col gap-2 md:gap-4">
           <div className="flex items-center gap-1 p-0 text-muted-foreground text-sm">
-            <span className="animate-pulse">Đang suy nghĩ</span>
+            <span className="animate-pulse">{label || "Đang suy nghĩ"}</span>
             <span className="inline-flex" aria-hidden="true">
               <span className="animate-bounce [animation-delay:0ms]">.</span>
               <span className="animate-bounce [animation-delay:150ms]">.</span>

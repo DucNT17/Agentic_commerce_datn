@@ -9,7 +9,8 @@ import { useDataStream } from "./data-stream-provider";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
 
 export function DataStreamHandler() {
-  const { dataStream, setDataStream } = useDataStream();
+  const { dataStream, setDataStream, setAgentStatus, setLatestArtifact } =
+    useDataStream();
   const { mutate } = useSWRConfig();
 
   const { artifact, setArtifact, setMetadata } = useArtifact();
@@ -23,6 +24,18 @@ export function DataStreamHandler() {
     setDataStream([]);
 
     for (const delta of newDeltas) {
+      // Handle live multi-agent progress status
+      if (delta.type === "data-status") {
+        setAgentStatus(delta.data);
+        continue;
+      }
+
+      // Handle generated report/comparison artifact notifications
+      if (delta.type === "data-artifact") {
+        setLatestArtifact(delta.data);
+        continue;
+      }
+
       // Handle chat title updates
       if (delta.type === "data-chat-title") {
         mutate(unstable_serialize(getChatHistoryPaginationKey));
@@ -86,7 +99,16 @@ export function DataStreamHandler() {
         }
       });
     }
-  }, [dataStream, setArtifact, setMetadata, artifact, setDataStream, mutate]);
+  }, [
+    dataStream,
+    setArtifact,
+    setMetadata,
+    artifact,
+    setDataStream,
+    setAgentStatus,
+    setLatestArtifact,
+    mutate,
+  ]);
 
   return null;
 }

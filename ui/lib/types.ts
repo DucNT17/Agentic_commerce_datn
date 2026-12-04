@@ -29,6 +29,17 @@ export type ChatTools = {
   requestSuggestions: requestSuggestionsTool;
 };
 
+export type AgentStatusPayload = {
+  node?: string;
+  label: string;
+};
+
+export type ArtifactSummaryPayload = {
+  id: string;
+  title: string;
+  kind: string;
+};
+
 export type CustomUIDataTypes = {
   textDelta: string;
   imageDelta: string;
@@ -42,6 +53,8 @@ export type CustomUIDataTypes = {
   clear: null;
   finish: null;
   "chat-title": string;
+  status: AgentStatusPayload;
+  artifact: ArtifactSummaryPayload;
 };
 
 export type ChatMessage = UIMessage<

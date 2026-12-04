@@ -73,10 +73,17 @@ def generate_chat_title(first_message: str) -> str:
 
 
 NODE_STATUS_LABELS = {
-    "manager": "?ang ph?n t?ch y?u c?u",
-    "planner": "?ang l?p k? ho?ch t?m ki?m",
-    "data_agent": "?ang t?m s?n ph?m",
-    "buyer": "?ang ph?n t?ch v? so s?nh",
+    "manager": "Đang phân tích yêu cầu",
+    "planner": "Đang lập kế hoạch tìm kiếm",
+    "data_agent": "Đang tìm kiếm sản phẩm trên Tiki & eBay",
+    "buyer": "Đang chấm điểm, phân tích và so sánh",
+}
+
+NEXT_STAGE_LABELS = {
+    "manager": "Đang phân tích yêu cầu",
+    "planner": "Đang lập kế hoạch tìm kiếm",
+    "data_agent": "Đang tìm kiếm sản phẩm trên Tiki & eBay",
+    "buyer": "Đang chấm điểm, phân tích và so sánh",
 }
 
 SSE_HEADERS = {
@@ -88,6 +95,17 @@ SSE_HEADERS = {
 
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def assert_chat_write_access(chat: Chat, current_user: Optional[User]) -> None:
+    """Prevent IDOR: owned chats can only be modified by their owner."""
+    if chat.user_id is None:
+        return
+    if current_user is None or chat.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền truy cập cuộc trò chuyện này.",
+        )
 
 
 def _restore_chat_state(chat: Chat, existing_messages: list) -> tuple:
@@ -162,45 +180,84 @@ async def stream_langgraph_response(
     started_at = time.perf_counter()
     final_state = dict(state)
     final_state["messages"] = list(messages)
+    text_started = False
+    streamed_chunks: list[str] = []
 
-    yield _sse({"type": "data-status", "data": {"label": "?ang kh?i ??ng tr? l?"}})
-    yield _sse({"type": "text-start", "id": message_id})
+    yield _sse({"type": "data-status", "data": {"node": "manager", "label": "Đang phân tích yêu cầu"}})
 
     try:
         async with asyncio.timeout(settings.request_timeout_seconds):
-            async for update in shopping_graph.astream(state, stream_mode="updates"):
-                if not update:
-                    continue
-                for node, delta in update.items():
-                    if node.startswith("__") or not isinstance(delta, dict):
+            async for mode, payload in shopping_graph.astream(
+                state,
+                stream_mode=["updates", "messages"],
+            ):
+                if mode == "messages":
+                    msg_chunk, metadata = payload
+                    tags = metadata.get("tags") or [] if isinstance(metadata, dict) else []
+                    if "buyer_response" not in tags:
                         continue
-                    logger.debug("Chat node update: {}", node)
+                    token = getattr(msg_chunk, "content", "")
+                    if not isinstance(token, str) or not token:
+                        continue
+                    if not text_started:
+                        yield _sse({"type": "text-start", "id": message_id})
+                        text_started = True
+                    streamed_chunks.append(token)
                     yield _sse(
                         {
-                            "type": "data-status",
-                            "data": {
-                                "node": node,
-                                "label": NODE_STATUS_LABELS.get(node, node),
-                            },
+                            "type": "text-delta",
+                            "id": message_id,
+                            "delta": token,
                         }
                     )
-                    for key, value in delta.items():
-                        if key == "messages" and value:
-                            final_state["messages"].extend(value)
-                        else:
-                            final_state[key] = value
+                elif mode == "updates" and isinstance(payload, dict):
+                    for node, delta in payload.items():
+                        if node.startswith("__") or not isinstance(delta, dict):
+                            continue
+                        logger.debug("Chat node update: {}", node)
+                        for key, value in delta.items():
+                            if key == "messages" and value:
+                                final_state["messages"].extend(value)
+                            else:
+                                final_state[key] = value
+
+                        # Emit progress label for the upcoming stage
+                        next_node = None
+                        if node == "manager":
+                            next_node = delta.get("next_agent_to_call")
+                        elif node == "planner":
+                            next_node = "data_agent"
+                        elif node == "data_agent":
+                            next_node = "buyer"
+                        elif node == "buyer" and delta.get("next_agent") == "manager":
+                            next_node = "manager"
+
+                        if next_node and next_node in NEXT_STAGE_LABELS:
+                            yield _sse(
+                                {
+                                    "type": "data-status",
+                                    "data": {
+                                        "node": next_node,
+                                        "label": NEXT_STAGE_LABELS[next_node],
+                                    },
+                                }
+                            )
     except TimeoutError:
         logger.error(
             "Chat stream timed out after {}s (chat={})",
             settings.request_timeout_seconds,
             chat.id,
         )
-        yield _sse({"type": "error", "error": "Y?u c?u x? l? qu? l?u. Vui l?ng th? l?i."})
+        if text_started:
+            yield _sse({"type": "text-end", "id": message_id})
+        yield _sse({"type": "error", "error": "Yêu cầu xử lý quá lâu. Vui lòng thử lại."})
         yield _sse({"type": "finish", "finishReason": "error"})
         return
     except Exception as exc:  # noqa: BLE001 - stream must terminate cleanly
         logger.exception("Chat stream failed (chat={}): {}", chat.id, exc)
-        yield _sse({"type": "error", "error": "L?i x? l? y?u c?u. Vui l?ng th? l?i."})
+        if text_started:
+            yield _sse({"type": "text-end", "id": message_id})
+        yield _sse({"type": "error", "error": "Lỗi xử lý yêu cầu. Vui lòng thử lại."})
         yield _sse({"type": "finish", "finishReason": "error"})
         return
 
@@ -208,27 +265,37 @@ async def stream_langgraph_response(
     if final_state.get("messages"):
         last_msg = final_state["messages"][-1]
         full_response = getattr(last_msg, "content", "") or ""
+    if not full_response and streamed_chunks:
+        full_response = "".join(streamed_chunks)
 
-    chunk_size = 40
-    for offset in range(0, len(full_response), chunk_size):
-        yield _sse(
-            {
-                "type": "text-delta",
-                "id": message_id,
-                "delta": full_response[offset : offset + chunk_size],
-            }
-        )
-        await asyncio.sleep(0)
+    # Fallback for static responses (greeting, out-of-scope, no products)
+    if not text_started:
+        yield _sse({"type": "text-start", "id": message_id})
+        text_started = True
+        chunk_size = 40
+        for offset in range(0, len(full_response), chunk_size):
+            yield _sse(
+                {
+                    "type": "text-delta",
+                    "id": message_id,
+                    "delta": full_response[offset : offset + chunk_size],
+                }
+            )
+            await asyncio.sleep(0)
     yield _sse({"type": "text-end", "id": message_id})
 
     artifact_id = None
-    if final_state.get("final_report") and final_state.get("product_list"):
+    if chat.user_id is not None and final_state.get("final_report") and final_state.get("product_list"):
+        is_comparison = final_state.get("intent_level") == 2
+        artifact_kind = "product_comparison" if is_comparison else "product_report"
+        title_prefix = "So sánh" if is_comparison else "Báo cáo"
+        trimmed_query = user_message[:40] + ("..." if len(user_message) > 40 else "")
         artifact = Document(
             id=uuid.uuid4(),
             user_id=chat.user_id,
-            title=f"B?o c?o: {user_message[:30]}...",
+            title=f"{title_prefix}: {trimmed_query}",
             content=final_state["final_report"],
-            kind="product_report",
+            kind=artifact_kind,
             artifact_metadata={
                 "query": user_message,
                 "product_count": len(final_state.get("product_list", [])),
@@ -241,44 +308,56 @@ async def stream_langgraph_response(
         yield _sse(
             {
                 "type": "artifact",
-                "kind": "product_report",
+                "kind": artifact_kind,
                 "id": str(artifact.id),
                 "title": artifact.title,
             }
         )
-
-    product_list_to_save = final_state.get("product_list") or restored_product_list
-    final_report_to_save = final_state.get("final_report") or restored_final_report
-    if product_list_to_save is not None or final_report_to_save is not None:
-        if product_list_to_save:
-            product_list_to_save = [
-                product.model_dump() if hasattr(product, "model_dump") else product
-                for product in product_list_to_save
-            ]
-        chat.state = serialize_for_json(
+        yield _sse(
             {
-                "product_list": product_list_to_save,
-                "final_report": final_report_to_save,
+                "type": "data-artifact",
+                "data": {
+                    "id": str(artifact.id),
+                    "title": artifact.title,
+                    "kind": artifact_kind,
+                },
             }
         )
-        db.add(chat)
 
-    assistant_msg = Message(
-        id=uuid.uuid4(),
-        chat_id=chat.id,
-        role="assistant",
-        content=full_response,
-        parts=None,
-        artifact_id=artifact_id,
-    )
-    db.add(assistant_msg)
-    db.commit()
+    if chat.user_id is not None:
+        product_list_to_save = final_state.get("product_list") or restored_product_list
+        final_report_to_save = final_state.get("final_report") or restored_final_report
+        if product_list_to_save is not None or final_report_to_save is not None:
+            if product_list_to_save:
+                product_list_to_save = [
+                    product.model_dump() if hasattr(product, "model_dump") else product
+                    for product in product_list_to_save
+                ]
+            chat.state = serialize_for_json(
+                {
+                    "product_list": product_list_to_save,
+                    "final_report": final_report_to_save,
+                }
+            )
+            db.add(chat)
+
+        assistant_msg = Message(
+            id=uuid.uuid4(),
+            chat_id=chat.id,
+            role="assistant",
+            content=full_response,
+            parts=None,
+            artifact_id=artifact_id,
+        )
+        db.add(assistant_msg)
+        db.commit()
 
     elapsed_ms = int((time.perf_counter() - started_at) * 1000)
     logger.info(
-        "Chat stream done: chat={} chars={} elapsed_ms={}",
+        "Chat stream done: chat={} chars={} streamed_tokens={} elapsed_ms={}",
         chat.id,
         len(full_response),
+        len(streamed_chunks),
         elapsed_ms,
     )
     yield _sse(
@@ -321,7 +400,9 @@ async def chat_endpoint(
     if request_body.id:
         # Try to find existing chat
         chat = db.query(Chat).filter(Chat.id == request_body.id).first()
-        if not chat:
+        if chat:
+            assert_chat_write_access(chat, current_user)
+        else:
             # Chat not found - create new chat with provided ID
             # This handles the case when ChatSDK generates a UUID on frontend
             if current_user:
@@ -416,9 +497,8 @@ async def chat_endpoint(
         stream_langgraph_response(chat, last_message.content, existing_messages[:-1], db),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Chat-ID": str(chat.id)
+            **SSE_HEADERS,
+            "X-Chat-ID": str(chat.id),
         }
     )
 
@@ -572,10 +652,18 @@ async def create_vote(
     """
     from app.models.vote import Vote
     
-    # Verify message exists
+    # Verify message exists and belongs to a chat owned by current_user
     message = db.query(Message).filter(Message.id == vote_data.message_id).first()
     if not message:
         raise HTTPException(status_code=404, detail="Message not found")
+
+    if message.chat_id != vote_data.chat_id:
+        raise HTTPException(status_code=400, detail="Message does not belong to chat")
+
+    chat = db.query(Chat).filter(Chat.id == message.chat_id).first()
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    assert_chat_write_access(chat, current_user)
     
     # Check if vote exists
     existing_vote = db.query(Vote).filter(

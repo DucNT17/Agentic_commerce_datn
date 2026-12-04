@@ -101,13 +101,119 @@ def clear_ebay_cache() -> None:
         _EBAY_CACHE.clear()
 
 
+CATEGORY_MAPPING: Dict[str, str] = {
+    "Điện thoại Smartphone": "Smartphone",
+    "Điện thoại": "Smartphone",
+    "Smartphone": "Smartphone",
+    "Laptop Truyền Thống": "Laptop",
+    "Laptop Gaming": "Gaming Laptop",
+    "Laptop 2 trong 1": "2 in 1 Laptop",
+    "Macbook": "MacBook",
+    "Máy tính Laptop": "Laptop",
+    "Laptop": "Laptop",
+    "Máy tính": "Computer",
+    "Máy tính để bàn": "Desktop Computer",
+    "Tablet": "Tablet",
+    "Máy tính bảng": "Tablet",
+    "Tai nghe": "Headphones",
+    "Đồng hồ thông minh": "Smartwatch",
+    "Phụ kiện": "Accessories",
+}
+
+
+def build_search_targets(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Expand a ShoppingPlan into one or more per-product search specs.
+
+    Comparison plans supply ``comparison_targets`` so each product is queried
+    independently instead of AND-ing incompatible names/brands together.
+    """
+    raw_targets = plan.get("comparison_targets") or []
+    valid_targets = [t for t in raw_targets if isinstance(t, dict) and (t.get("name_keywords") or t.get("brand"))]
+
+    if valid_targets:
+        targets: List[Dict[str, Any]] = []
+        for target in valid_targets:
+            targets.append(
+                {
+                    "category": target.get("category") or plan.get("category"),
+                    "min_price": plan.get("min_price"),
+                    "max_price": plan.get("max_price"),
+                    "brand": target.get("brand"),
+                    "name_keywords": target.get("name_keywords") or [],
+                    "spec_keywords": target.get("spec_keywords") or plan.get("spec_keywords") or [],
+                }
+            )
+        return targets
+
+    return [
+        {
+            "category": plan.get("category"),
+            "min_price": plan.get("min_price"),
+            "max_price": plan.get("max_price"),
+            "brand": plan.get("brand"),
+            "name_keywords": plan.get("name_keywords") or [],
+            "spec_keywords": plan.get("spec_keywords") or [],
+        }
+    ]
+
+
+def build_ebay_queries(target: Dict[str, Any]) -> List[str]:
+    """Build English-friendly eBay query strings for a single search target."""
+    brand = (target.get("brand") or "").strip()
+    name_keywords = [kw.strip() for kw in (target.get("name_keywords") or []) if kw and kw.strip()]
+    spec_keywords = [kw.strip() for kw in (target.get("spec_keywords") or []) if kw and kw.strip()]
+    category = target.get("category")
+    mapped_category = CATEGORY_MAPPING.get(category, category) if category else ""
+
+    if name_keywords:
+        # Combine name keywords into one coherent product phrase (e.g. "Apple iPhone 15 Pro Max")
+        parts: List[str] = []
+        if brand and not any(brand.lower() in kw.lower() for kw in name_keywords):
+            parts.append(brand)
+        parts.extend(name_keywords)
+        parts.extend(spec_keywords[:2])
+        return [" ".join(parts).strip()]
+
+    parts = []
+    if brand:
+        parts.append(brand)
+    parts.extend(spec_keywords)
+    if mapped_category:
+        parts.append(mapped_category)
+    query = " ".join(parts).strip()
+    return [query] if query else []
+
+
+def _interleave_buckets(buckets: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Round-robin merge so comparison targets share the result budget fairly."""
+    merged: List[Dict[str, Any]] = []
+    max_len = max((len(b) for b in buckets), default=0)
+    for idx in range(max_len):
+        for bucket in buckets:
+            if idx < len(bucket):
+                merged.append(bucket[idx])
+    return merged
+
+
+def _search_local_db(local_args: Dict[str, Any]) -> List[Dict[str, Any]]:
+    try:
+        local_json_str = query_local_database_tool.invoke(local_args)
+        parsed = json.loads(local_json_str)
+        if not isinstance(parsed, list):
+            return []
+        return [item for item in parsed if isinstance(item, dict) and not item.get("error")]
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Local DB search failed for {}: {}", local_args, exc)
+        return []
+
+
 def data_node(state: AgentState) -> Dict[str, Any]:
     """
     Node Thu thập Dữ liệu (DataAgent):
 
-    1. Đọc bản kế hoạch 'plan' từ state.
-    2. Gọi song song local DB và eBay (có cache + giới hạn).
-    3. Parse kết quả, loại trùng, chuẩn hoá thành ProductRuntime.
+    1. Đọc bản kế hoạch 'plan' từ state và tách thành 1 hoặc nhiều search targets.
+    2. Gọi local DB và eBay song song (có cache + giới hạn).
+    3. Gộp công bằng (round-robin khi so sánh nhiều sản phẩm), loại trùng và chuẩn hóa ProductRuntime.
     4. Cập nhật 'product_list' vào state.
     """
     logger.info("--- NODE: DATA AGENT ---")
@@ -119,64 +225,26 @@ def data_node(state: AgentState) -> Dict[str, Any]:
 
     logger.info("Data agent plan: {}", plan)
 
-    local_args = {
-        "category": plan.get("category"),
-        "min_price": plan.get("min_price"),
-        "max_price": plan.get("max_price"),
-        "brand": plan.get("brand"),
-        "name_keywords": plan.get("name_keywords"),
-        "spec_keywords": plan.get("spec_keywords"),
-    }
-
-    category_mapping = {
-        "Điện thoại Smartphone": "Smartphone",
-        "Điện thoại": "Smartphone",
-        "Smartphone": "Smartphone",
-        "Máy tính Laptop": "Laptop",
-        "Laptop": "Laptop",
-        "Máy tính": "Computer",
-        "Máy tính để bàn": "Desktop Computer",
-        "Tablet": "Tablet",
-        "Máy tính bảng": "Tablet",
-        "Tai nghe": "Headphones",
-        "Đồng hồ thông minh": "Smartwatch",
-        "Phụ kiện": "Accessories",
-    }
-
-    keywords_parts: List[str] = []
-    if plan.get("brand"):
-        keywords_parts.append(plan.get("brand"))
-    if plan.get("name_keywords"):
-        keywords_parts.extend(plan.get("name_keywords"))
-    if plan.get("spec_keywords"):
-        keywords_parts.extend(plan.get("spec_keywords"))
-    if plan.get("category"):
-        keywords_parts.append(category_mapping.get(plan.get("category"), plan.get("category")))
-    ebay_keywords = " ".join(keywords_parts)
-
+    targets = build_search_targets(plan)
     rate = settings.usd_to_vnd_rate
     min_price_usd = int(plan["min_price"] / rate) if plan.get("min_price") else None
     max_price_usd = int(plan["max_price"] / rate) if plan.get("max_price") else None
 
-    # --- Local DB ---
-    logger.info("Data agent: querying local DB")
-    try:
-        local_json_str = query_local_database_tool.invoke(local_args)
-        local_data = json.loads(local_json_str)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Local DB search failed: {}", exc)
-        local_data = []
+    # --- Local DB (per target so multi-product comparison never ANDs different models) ---
+    logger.info("Data agent: querying local DB ({} target(s))", len(targets))
+    local_buckets: List[List[Dict[str, Any]]] = []
+    for target in targets:
+        local_buckets.append(_search_local_db(target))
+    local_data = _interleave_buckets(local_buckets) if len(local_buckets) > 1 else (local_buckets[0] if local_buckets else [])
 
-    # --- eBay (parallel per keyword, bounded) ---
-    name_keywords = plan.get("name_keywords") or []
+    # --- eBay (parallel across targets/queries, bounded) ---
     queries: List[str] = []
-    if name_keywords:
-        for keyword in name_keywords:
-            queries.append(f"{plan.get('brand')} {keyword}".strip() if plan.get("brand") else keyword)
-    elif ebay_keywords.strip():
-        queries.append(ebay_keywords)
+    for target in targets:
+        queries.extend(build_ebay_queries(target))
+    # Deduplicate identical query strings while preserving order
+    queries = list(dict.fromkeys(q for q in queries if q))
 
-    ebay_data: List[Dict[str, Any]] = []
+    ebay_buckets: Dict[str, List[Dict[str, Any]]] = {q: [] for q in queries}
     if queries:
         logger.info("Data agent: querying eBay ({} queries)", len(queries))
         with ThreadPoolExecutor(max_workers=min(EBAY_MAX_WORKERS, len(queries))) as pool:
@@ -187,17 +255,19 @@ def data_node(state: AgentState) -> Dict[str, Any]:
             for future in as_completed(futures):
                 query = futures[future]
                 try:
-                    ebay_data.extend(future.result())
+                    ebay_buckets[query] = future.result()
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("eBay worker failed for '{}': {}", query, exc)
 
+    ordered_ebay_buckets = [ebay_buckets[q] for q in queries if ebay_buckets[q]]
+    ebay_data = (
+        _interleave_buckets(ordered_ebay_buckets)
+        if len(ordered_ebay_buckets) > 1
+        else (ordered_ebay_buckets[0] if ordered_ebay_buckets else [])
+    )
+
     # --- Normalize + dedupe ---
-    merged: List[Dict[str, Any]] = []
-    for item in local_data:
-        if isinstance(item, dict) and not item.get("error"):
-            merged.append(item)
-    merged.extend(ebay_data)
-    merged = dedupe_products(merged)
+    merged = dedupe_products(local_data + ebay_data)
 
     final_product_list: List[ProductRuntime] = []
     for item in merged[:MAX_PRODUCTS]:
@@ -207,8 +277,9 @@ def data_node(state: AgentState) -> Dict[str, Any]:
             logger.debug("Skipping unparsable product: {}", exc)
 
     logger.info(
-        "Data agent done: local={} ebay={} unique={} parsed={}",
-        len(local_data) if isinstance(local_data, list) else 0,
+        "Data agent done: targets={} local={} ebay={} unique={} parsed={}",
+        len(targets),
+        len(local_data),
         len(ebay_data),
         len(merged),
         len(final_product_list),

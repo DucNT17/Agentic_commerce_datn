@@ -1,7 +1,8 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import equal from "fast-deep-equal";
-import { ArrowDownIcon } from "lucide-react";
+import { ArrowDownIcon, FileTextIcon } from "lucide-react";
 import { memo } from "react";
+import { initialArtifactData, useArtifact } from "@/hooks/use-artifact";
 import { useMessages } from "@/hooks/use-messages";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
@@ -43,7 +44,30 @@ function PureMessages({
     status,
   });
 
-  useDataStream();
+  const { agentStatus, latestArtifact } = useDataStream();
+  const { setArtifact } = useArtifact();
+
+  const lastMessage = messages.at(-1);
+  const hasAssistantTextStarted =
+    lastMessage?.role === "assistant" &&
+    Boolean(
+      lastMessage.parts?.some(
+        (part) =>
+          part.type === "text" &&
+          "text" in part &&
+          typeof part.text === "string" &&
+          part.text.trim().length > 0
+      )
+    );
+
+  const showThinkingStatus =
+    (status === "submitted" ||
+      (status === "streaming" && !hasAssistantTextStarted)) &&
+    !messages.some((msg) =>
+      msg.parts?.some(
+        (part) => "state" in part && part.state === "approval-responded"
+      )
+    );
 
   return (
     <div className="relative flex-1">
@@ -77,12 +101,34 @@ function PureMessages({
             />
           ))}
 
-          {status === "submitted" &&
-            !messages.some((msg) =>
-              msg.parts?.some(
-                (part) => "state" in part && part.state === "approval-responded"
-              )
-            ) && <ThinkingMessage />}
+          {showThinkingStatus && (
+            <ThinkingMessage label={agentStatus?.label} />
+          )}
+
+          {status === "ready" && latestArtifact && (
+            <div className="flex justify-start pl-11">
+              <button
+                className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-left text-sm shadow-xs transition-colors hover:bg-muted"
+                onClick={() => {
+                  setArtifact({
+                    ...initialArtifactData,
+                    documentId: latestArtifact.id,
+                    title: latestArtifact.title,
+                    kind: "text",
+                    isVisible: true,
+                    status: "idle",
+                  });
+                }}
+                type="button"
+              >
+                <FileTextIcon className="size-4 shrink-0 text-primary" />
+                <span className="font-medium">{latestArtifact.title}</span>
+                <span className="text-muted-foreground text-xs">
+                  Mở chế độ xem báo cáo
+                </span>
+              </button>
+            </div>
+          )}
 
           <div
             className="min-h-[24px] min-w-[24px] shrink-0"

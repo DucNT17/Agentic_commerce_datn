@@ -87,7 +87,12 @@ export function Chat({
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, [router]);
-  const { setDataStream } = useDataStream();
+  const { setDataStream, setAgentStatus, setLatestArtifact } = useDataStream();
+
+  useEffect(() => {
+    setAgentStatus(null);
+    setLatestArtifact(null);
+  }, [id, setAgentStatus, setLatestArtifact]);
 
   const [input, setInput] = useState<string>("");
   const [showCreditCardAlert, setShowCreditCardAlert] = useState(false);
@@ -165,9 +170,11 @@ export function Chat({
       setDataStream((ds) => (ds ? [...ds, dataPart] : []));
     },
     onFinish: () => {
+      setAgentStatus(null);
       mutate(unstable_serialize(getChatHistoryPaginationKey));
     },
     onError: (error) => {
+      setAgentStatus(null);
       if (error instanceof ChatSDKError) {
         // Check if it's a credit card error
         if (

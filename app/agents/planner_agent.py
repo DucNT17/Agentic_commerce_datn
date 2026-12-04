@@ -4,9 +4,37 @@ from typing import Literal, List, Optional, Dict, Any
 from app.graph.state import AgentState
 from app.config import llm
 
+class ProductTarget(BaseModel):
+    """Một sản phẩm cụ thể trong yêu cầu so sánh nhiều sản phẩm."""
+    category: Optional[Literal[
+        "Điện thoại Smartphone",
+        "Laptop Truyền Thống",
+        "Laptop Gaming",
+        "Máy tính bảng",
+        "Macbook",
+        "Laptop 2 trong 1",
+        "Laptop"
+    ]] = Field(
+        None,
+        description="Danh mục sản phẩm của đối tượng này (nếu xác định được)."
+    )
+    brand: Optional[str] = Field(
+        None,
+        description="Thương hiệu của sản phẩm này (ví dụ: 'Apple', 'Samsung')."
+    )
+    name_keywords: List[str] = Field(
+        default_factory=list,
+        description="Từ khóa tên dòng sản phẩm của RIÊNG sản phẩm này (ví dụ: ['iPhone 15'] hoặc ['Galaxy S24'])."
+    )
+    spec_keywords: List[str] = Field(
+        default_factory=list,
+        description="Thông số kỹ thuật riêng của sản phẩm này (nếu có)."
+    )
+
+
 class ShoppingPlan(BaseModel):
     """
-    A shopping plan is a list of products that the user wants to buy.
+    A shopping plan is a structured search plan extracted from the user request.
     """
     category: Optional[Literal[
         "Điện thoại Smartphone", 
@@ -26,11 +54,11 @@ class ShoppingPlan(BaseModel):
         None, description="Giá cao nhất (VND). Ví dụ: 'trên 15 triệu' -> min_price=15000000."
     )
     brand: Optional[str] = Field(
-        None, description="Thương hiệu cụ thể người dùng yêu cầu (ví dụ: 'Apple', 'Dell'). LƯU Ý: iPhone/iPad/MacBook -> Apple, Galaxy -> Samsung."
+        None, description="Thương hiệu cụ thể người dùng yêu cầu (ví dụ: 'Apple', 'Dell'). LƯU Ý: iPhone/iPad/MacBook -> Apple, Galaxy -> Samsung. Nếu so sánh >= 2 hãng khác nhau, để None và tách vào comparison_targets."
     )
     name_keywords: List[str] = Field(
         default_factory=list, 
-        description="Từ khóa tìm kiếm trong TÊN sản phẩm, ví dụ: ['iPhone 15', 'Pro Max'] hoặc ['Galaxy S24']. Dùng khi người dùng đề cập đến tên dòng sản phẩm cụ thể."
+        description="Từ khóa tìm kiếm trong TÊN sản phẩm, ví dụ: ['iPhone 15', 'Pro Max'] hoặc ['Galaxy S24']. Dùng khi người dùng hỏi 1 dòng sản phẩm cụ thể."
     )
     spec_keywords: List[str] = Field(
         default_factory=list, 
@@ -39,6 +67,10 @@ class ShoppingPlan(BaseModel):
     general_keywords: List[str] = Field(
         default_factory=list, 
         description="Danh sách các TỪ KHÓA chung về mục đích sử dụng hoặc tính chất (ví dụ: 'gaming', 'văn phòng', 'bền', 'giá rẻ')."
+    )
+    comparison_targets: List[ProductTarget] = Field(
+        default_factory=list,
+        description="Danh sách từng sản phẩm RIÊNG LẺ khi người dùng muốn SO SÁNH 2+ sản phẩm cụ thể (ví dụ: 'So sánh iPhone 15 và Samsung S24' -> 2 phần tử). Để rỗng [] nếu chỉ tìm kiếm thông thường."
     )
 
 def planner_node(state: AgentState) -> Dict[str, Any]:
@@ -234,6 +266,42 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
     "name_keywords": [],
     "spec_keywords": [],
     "general_keywords": ["văn phòng"]
+  }}
+  ```
+
+### 7. `comparison_targets` (Tách sản phẩm khi SO SÁNH nhiều sản phẩm)
+- **Khi nào sử dụng**: Khi người dùng muốn SO SÁNH 2 hoặc nhiều sản phẩm cụ thể (VD: "So sánh iPhone 15 và Samsung S24", "MacBook Air M2 hay Dell XPS 13 tốt hơn?").
+- **QUAN TRỌNG**:
+  - Tách MỖI sản phẩm thành 1 phần tử trong `comparison_targets` với `brand`, `name_keywords`, `category` riêng của sản phẩm đó.
+  - Khi `comparison_targets` có dữ liệu, đặt `brand: null` ở cấp gốc nếu các sản phẩm thuộc nhiều thương hiệu khác nhau, và KHÔNG gộp tên của 2 sản phẩm vào cùng `name_keywords` ở cấp gốc.
+  - Nếu người dùng chỉ tìm kiếm thông thường (không so sánh 2+ mẫu cụ thể), để `comparison_targets: []`.
+
+**Ví dụ 5 (So sánh 2 sản phẩm):**
+- Input: "So sánh iPhone 15 và Samsung Galaxy S24"
+- Output:
+  ```json
+  {{
+    "category": "Điện thoại Smartphone",
+    "min_price": null,
+    "max_price": null,
+    "brand": null,
+    "name_keywords": [],
+    "spec_keywords": [],
+    "general_keywords": [],
+    "comparison_targets": [
+      {{
+        "category": "Điện thoại Smartphone",
+        "brand": "Apple",
+        "name_keywords": ["iPhone 15"],
+        "spec_keywords": []
+      }},
+      {{
+        "category": "Điện thoại Smartphone",
+        "brand": "Samsung",
+        "name_keywords": ["Galaxy S24"],
+        "spec_keywords": []
+      }}
+    ]
   }}
   ```
 

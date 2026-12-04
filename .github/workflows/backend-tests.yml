@@ -40,4 +40,5 @@ jobs:
             tests/test_scoring_service.py \
             tests/test_rate_limit.py \
             tests/test_data_agent.py \
+            tests/test_chat_and_documents.py \
             -q
