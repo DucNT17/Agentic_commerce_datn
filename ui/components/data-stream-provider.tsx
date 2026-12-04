@@ -6,6 +6,7 @@ import { createContext, useContext, useMemo, useState } from "react";
 import type {
   AgentStatusPayload,
   ArtifactSummaryPayload,
+  CommerceResultsPayload,
   CustomUIDataTypes,
 } from "@/lib/types";
 
@@ -21,6 +22,10 @@ type DataStreamContextValue = {
   latestArtifact: ArtifactSummaryPayload | null;
   setLatestArtifact: React.Dispatch<
     React.SetStateAction<ArtifactSummaryPayload | null>
+  >;
+  latestProducts: CommerceResultsPayload | null;
+  setLatestProducts: React.Dispatch<
+    React.SetStateAction<CommerceResultsPayload | null>
   >;
 };
 
@@ -39,6 +44,8 @@ export function DataStreamProvider({
   );
   const [latestArtifact, setLatestArtifact] =
     useState<ArtifactSummaryPayload | null>(null);
+  const [latestProducts, setLatestProducts] =
+    useState<CommerceResultsPayload | null>(null);
 
   const value = useMemo(
     () => ({
@@ -48,8 +55,10 @@ export function DataStreamProvider({
       setAgentStatus,
       latestArtifact,
       setLatestArtifact,
+      latestProducts,
+      setLatestProducts,
     }),
-    [dataStream, agentStatus, latestArtifact]
+    [dataStream, agentStatus, latestArtifact, latestProducts]
   );
 
   return (

@@ -18,6 +18,7 @@ from app.services.embedding_service import (
     lexical_keyword_rerank,
     reciprocal_rank_fusion,
 )
+from app.services.spec_normalizer import normalize_specifications
 from loguru import logger
 
 
@@ -65,7 +66,7 @@ def nomalize_db_product(db_product: ProductDBModel) -> Dict:
         category=db_product.category,
         brand=db_product.brand,
         image_url=db_product.image_url,
-        specifications=db_product.specifications or {},
+        specifications=normalize_specifications(db_product.specifications or {}, product_name=db_product.name or ""),
         rating_score=db_product.rating_score,
         review_count=db_product.review_count,
         is_available=db_product.is_available if db_product.is_available is not None else True
@@ -310,7 +311,10 @@ def query_ebay_api_tool(
                 "brand": p.get("brand"),
                 "category": "eBay International",  # Thêm category cho ProductRuntime
                 "condition": p.get("condition"),
-                "specifications": p.get("specifications", {}),
+                "specifications": normalize_specifications(
+                    p.get("specifications", {}),
+                    product_name=p.get("title") or "",
+                ),
                 "location": p.get("location"),
                 "seller": p.get("seller", {}),
                 "shipping_options": p.get("shipping_options", [])

@@ -42,4 +42,5 @@ jobs:
             tests/test_data_agent.py \
             tests/test_chat_and_documents.py \
             tests/test_phase2_ai_engine.py \
+            tests/test_phase3_commerce.py \
             -q

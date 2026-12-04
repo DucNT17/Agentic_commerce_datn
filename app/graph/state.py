@@ -98,3 +98,6 @@ class AgentState(TypedDict):
 
     # Báo cáo kiểm định độ trung thực (Grounding / Factuality Critic)
     grounding_report: Optional[Dict[str, Any]]
+
+    # Hồ sơ cá nhân hóa mua sắm dài hạn của người dùng (UserPreference)
+    user_preferences: Optional[Dict[str, Any]]

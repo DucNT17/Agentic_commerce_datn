@@ -74,7 +74,11 @@ class AppSettings(BaseSettings):
         description="Single source of truth for USD -> VND conversion",
     )
 
-    # Chat / auth throttling (in-process; use Redis for multi-instance deployments)
+    # Chat / auth throttling (uses Redis when REDIS_URL is configured; falls back to in-process)
+    redis_url: str = Field(
+        default="",
+        description="Optional Redis connection URL (e.g. redis://redis:6379/0) for distributed rate limiting",
+    )
     rate_limit_chat_per_minute: int = Field(default=20, ge=1)
     rate_limit_auth_per_minute: int = Field(default=10, ge=1)
 

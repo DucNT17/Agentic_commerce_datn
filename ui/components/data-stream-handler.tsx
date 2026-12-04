@@ -9,8 +9,13 @@ import { useDataStream } from "./data-stream-provider";
 import { getChatHistoryPaginationKey } from "./sidebar-history";
 
 export function DataStreamHandler() {
-  const { dataStream, setDataStream, setAgentStatus, setLatestArtifact } =
-    useDataStream();
+  const {
+    dataStream,
+    setDataStream,
+    setAgentStatus,
+    setLatestArtifact,
+    setLatestProducts,
+  } = useDataStream();
   const { mutate } = useSWRConfig();
 
   const { artifact, setArtifact, setMetadata } = useArtifact();
@@ -27,6 +32,12 @@ export function DataStreamHandler() {
       // Handle live multi-agent progress status
       if (delta.type === "data-status") {
         setAgentStatus(delta.data);
+        continue;
+      }
+
+      // Handle structured product cards & criteria scores
+      if (delta.type === "data-products") {
+        setLatestProducts(delta.data);
         continue;
       }
 
@@ -107,6 +118,7 @@ export function DataStreamHandler() {
     setDataStream,
     setAgentStatus,
     setLatestArtifact,
+    setLatestProducts,
     mutate,
   ]);
 

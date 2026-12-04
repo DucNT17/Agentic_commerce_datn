@@ -6,6 +6,7 @@ import { initialArtifactData, useArtifact } from "@/hooks/use-artifact";
 import { useMessages } from "@/hooks/use-messages";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
+import { CommerceResults } from "./commerce-results";
 import { useDataStream } from "./data-stream-provider";
 import { Greeting } from "./greeting";
 import { PreviewMessage, ThinkingMessage } from "./message";
@@ -44,7 +45,7 @@ function PureMessages({
     status,
   });
 
-  const { agentStatus, latestArtifact } = useDataStream();
+  const { agentStatus, latestArtifact, latestProducts } = useDataStream();
   const { setArtifact } = useArtifact();
 
   const lastMessage = messages.at(-1);
@@ -103,6 +104,12 @@ function PureMessages({
 
           {showThinkingStatus && (
             <ThinkingMessage label={agentStatus?.label} />
+          )}
+
+          {status === "ready" && latestProducts && (
+            <div className="pl-0 md:pl-11">
+              <CommerceResults data={latestProducts} />
+            </div>
           )}
 
           {status === "ready" && latestArtifact && (

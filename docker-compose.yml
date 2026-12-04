@@ -24,6 +24,21 @@ services:
     networks:
       - agentic_network
 
+  # Redis (distributed rate limiting & caching)
+  redis:
+    image: redis:7-alpine
+    container_name: agentic_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agentic_network
+
   # FastAPI Backend
   backend:
     build:
@@ -37,6 +52,7 @@ services:
     environment:
       # Database - connect to docker postgres
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-agentic_commerce}
+      REDIS_URL: redis://redis:6379/0
       # API Keys (from .env file)
       GOOGLE_API_KEY: ${GOOGLE_API_KEY}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
@@ -53,6 +69,8 @@ services:
       CORS_ORIGINS: '["http://localhost:3000", "http://frontend:3000"]'
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - agentic_network

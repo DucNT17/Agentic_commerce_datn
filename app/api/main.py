@@ -16,6 +16,7 @@ from app.config import configure_logging, settings
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.documents import router as documents_router
+from app.api.commerce import router as commerce_router
 
 
 @asynccontextmanager
@@ -80,6 +81,7 @@ async def request_logging(request: Request, call_next):
 app.include_router(auth_router, prefix="/api/auth", tags=["Authentication"])
 app.include_router(chat_router, prefix="/api", tags=["Chat"])
 app.include_router(documents_router, prefix="/api/documents", tags=["Documents"])
+app.include_router(commerce_router, prefix="/api", tags=["Commerce"])
 
 
 @app.get("/")
@@ -95,6 +97,8 @@ async def root():
             "chat": "/api/chat",
             "history": "/api/history",
             "documents": "/api/documents",
+            "profile": "/api/profile",
+            "watchlist": "/api/watchlist",
         },
     }
 

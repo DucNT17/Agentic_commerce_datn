@@ -11,6 +11,7 @@ from .message import Message
 from .document import Document
 from .vote import Vote
 from .product import Product
+from .commerce import PriceHistory, UserPreference, WatchlistItem
 
 __all__ = [
     "Base", 
@@ -22,5 +23,8 @@ __all__ = [
     "Message", 
     "Document",
     "Vote",
-    "Product"
+    "Product",
+    "PriceHistory",
+    "UserPreference",
+    "WatchlistItem",
 ]

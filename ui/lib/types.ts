@@ -40,6 +40,27 @@ export type ArtifactSummaryPayload = {
   kind: string;
 };
 
+export type CommerceProductCard = {
+  rank: number;
+  name: string;
+  brand?: string | null;
+  category?: string | null;
+  source: string;
+  priceVnd: number;
+  url: string;
+  imageUrl?: string | null;
+  ratingScore?: number | null;
+  weightedTotal?: number | null;
+  criteriaScores: Record<string, number>;
+};
+
+export type CommerceResultsPayload = {
+  profileLabel: string;
+  groundingScore?: number | null;
+  relaxationNotes: string[];
+  products: CommerceProductCard[];
+};
+
 export type CustomUIDataTypes = {
   textDelta: string;
   imageDelta: string;
@@ -55,6 +76,7 @@ export type CustomUIDataTypes = {
   "chat-title": string;
   status: AgentStatusPayload;
   artifact: ArtifactSummaryPayload;
+  products: CommerceResultsPayload;
 };
 
 export type ChatMessage = UIMessage<

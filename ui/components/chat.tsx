@@ -87,12 +87,18 @@ export function Chat({
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, [router]);
-  const { setDataStream, setAgentStatus, setLatestArtifact } = useDataStream();
+  const {
+    setDataStream,
+    setAgentStatus,
+    setLatestArtifact,
+    setLatestProducts,
+  } = useDataStream();
 
   useEffect(() => {
     setAgentStatus(null);
     setLatestArtifact(null);
-  }, [id, setAgentStatus, setLatestArtifact]);
+    setLatestProducts(null);
+  }, [id, setAgentStatus, setLatestArtifact, setLatestProducts]);
 
   const [input, setInput] = useState<string>("");
   const [showCreditCardAlert, setShowCreditCardAlert] = useState(false);

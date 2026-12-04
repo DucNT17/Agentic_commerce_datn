@@ -18,6 +18,7 @@ from app.config import settings
 from app.models.base import get_db
 from app.models.user import User
 from app.models.chat import Chat
+from app.models.commerce import UserPreference
 from app.models.message import Message
 from app.models.document import Document
 from app.services.rate_limit import check_rate_limit
@@ -136,6 +137,86 @@ def _restore_chat_state(chat: Chat, existing_messages: list) -> tuple:
     return product_list, final_report, scored_products
 
 
+def build_commerce_ui_payload(final_state: dict) -> Optional[dict]:
+    """Build structured product cards + criteria breakdown payload for Rich Commerce UI."""
+    raw_products = final_state.get("product_list") or []
+    if not raw_products:
+        return None
+
+    products_dicts = [
+        p.model_dump() if hasattr(p, "model_dump") else dict(p)
+        for p in raw_products
+    ]
+    scored_list = final_state.get("scored_products") or []
+    score_by_index = {
+        int(s["product_index"]): s
+        for s in scored_list
+        if isinstance(s, dict) and "product_index" in s
+    }
+
+    cards = []
+    if scored_list:
+        ordered_indices = [
+            int(s["product_index"])
+            for s in scored_list
+            if isinstance(s, dict) and "product_index" in s and 0 <= int(s["product_index"]) < len(products_dicts)
+        ]
+    else:
+        ordered_indices = list(range(len(products_dicts)))
+
+    for rank, idx in enumerate(ordered_indices[:8], start=1):
+        prod = products_dicts[idx]
+        score_obj = score_by_index.get(idx, {})
+        criteria = {
+            k.replace("_score", ""): float(v)
+            for k, v in score_obj.items()
+            if k.endswith("_score") and isinstance(v, (int, float))
+        }
+        cards.append(
+            {
+                "rank": rank,
+                "name": prod.get("name") or "",
+                "brand": prod.get("brand"),
+                "category": prod.get("category"),
+                "source": prod.get("source") or "tiki",
+                "priceVnd": float(prod.get("price_vnd") or 0),
+                "url": prod.get("url") or "",
+                "imageUrl": prod.get("image_url"),
+                "ratingScore": prod.get("rating_score"),
+                "weightedTotal": score_obj.get("weighted_total"),
+                "criteriaScores": criteria,
+            }
+        )
+
+    if not cards:
+        return None
+
+    grounding = final_state.get("grounding_report") or {}
+    return serialize_for_json(
+        {
+            "profileLabel": final_state.get("scoring_profile_label") or "Cân bằng",
+            "groundingScore": grounding.get("grounding_score"),
+            "relaxationNotes": final_state.get("relaxation_notes") or [],
+            "products": cards,
+        }
+    )
+
+
+def _load_user_preferences(chat: Chat, db: Session) -> Optional[dict]:
+    if chat.user_id is None:
+        return None
+    try:
+        pref = (
+            db.query(UserPreference)
+            .filter(UserPreference.user_id == chat.user_id)
+            .first()
+        )
+        return pref.to_dict() if pref else None
+    except Exception as exc:  # noqa: BLE001 - optional personalization table
+        logger.debug("UserPreference lookup skipped: {}", exc)
+        return None
+
+
 async def stream_langgraph_response(
     chat: Chat,
     user_message: str,
@@ -157,12 +238,14 @@ async def stream_langgraph_response(
     messages.append(HumanMessage(content=user_message))
 
     restored_product_list, restored_final_report, restored_scored_products = _restore_chat_state(chat, existing_messages)
+    user_preferences = _load_user_preferences(chat, db)
     has_previous_report = bool(restored_product_list) and restored_final_report is not None
     logger.info(
-        "Chat stream start: chat={} restored={} products={}",
+        "Chat stream start: chat={} restored={} products={} personalized={}",
         chat.id,
         has_previous_report,
         len(restored_product_list or []),
+        bool(user_preferences),
     )
 
     state = {
@@ -182,6 +265,7 @@ async def stream_langgraph_response(
         "scoring_weights": None,
         "scoring_profile_label": None,
         "grounding_report": None,
+        "user_preferences": user_preferences,
     }
 
     message_id = str(uuid.uuid4())
@@ -291,6 +375,11 @@ async def stream_langgraph_response(
             )
             await asyncio.sleep(0)
     yield _sse({"type": "text-end", "id": message_id})
+
+    # Emit structured Commerce UI payload (interactive product cards + score breakdown)
+    commerce_payload = build_commerce_ui_payload(final_state)
+    if commerce_payload:
+        yield _sse({"type": "data-products", "data": commerce_payload})
 
     artifact_id = None
     if chat.user_id is not None and final_state.get("final_report") and final_state.get("product_list"):

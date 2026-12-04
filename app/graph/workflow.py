@@ -339,6 +339,7 @@ def create_initial_state(user_message: str) -> AgentState:
         "scoring_weights": None,
         "scoring_profile_label": None,
         "grounding_report": None,
+        "user_preferences": None,
     }
 
 

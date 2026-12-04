@@ -305,24 +305,26 @@ def _generate_initial_report(
     product_list: List[Any],
     plan: Optional[Dict[str, Any]] = None,
     relaxation_notes: Optional[List[str]] = None,
+    user_preferences: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Tạo báo cáo so sánh ban đầu từ danh sách sản phẩm.
     
     Pipeline:
     1. Detect category (laptop/phone/tablet)
-    2. Resolve dynamic intent-aware weights từ plan & yêu cầu người dùng
+    2. Resolve dynamic intent-aware weights từ plan, hồ sơ người dùng & yêu cầu
     3. LLM chấm điểm từng tiêu chí qua structured output
     4. Python tính điểm tổng với trọng số đã chuẩn hóa
     5. LLM viết báo cáo dựa trên điểm số đã tính sẵn
     """
     plan = plan or {}
+    prefs = user_preferences or {}
     # --- Bước 1 & 2: Xác định danh mục & trọng số thích ứng ---
     category = detect_category(product_list)
     active_weights, profile_label = resolve_weights(
         category=category,
-        profile=plan.get("scoring_profile"),
-        custom_weights=plan.get("custom_weights"),
+        profile=plan.get("scoring_profile") or prefs.get("default_scoring_profile"),
+        custom_weights=plan.get("custom_weights") or prefs.get("custom_weights"),
         general_keywords=plan.get("general_keywords"),
         user_request=user_request,
     )
@@ -457,17 +459,19 @@ def _generate_comparison_only(
     product_list: List[Any],
     plan: Optional[Dict[str, Any]] = None,
     relaxation_notes: Optional[List[str]] = None,
+    user_preferences: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Tạo bảng so sánh TRỰC TIẾP cho các sản phẩm được chỉ định (Mức 2).
     """
     plan = plan or {}
+    prefs = user_preferences or {}
     # --- Detect category & Resolve Dynamic Weights ---
     category = detect_category(product_list)
     active_weights, profile_label = resolve_weights(
         category=category,
-        profile=plan.get("scoring_profile"),
-        custom_weights=plan.get("custom_weights"),
+        profile=plan.get("scoring_profile") or prefs.get("default_scoring_profile"),
+        custom_weights=plan.get("custom_weights") or prefs.get("custom_weights"),
         general_keywords=plan.get("general_keywords"),
         user_request=user_request,
     )
@@ -682,6 +686,7 @@ def buyer_node(state: AgentState) -> Dict[str, Any]:
         intent_level = state.get("intent_level", 3)  # Mặc định là mức 3
         plan = state.get("plan")
         relaxation_notes = state.get("relaxation_notes")
+        user_preferences = state.get("user_preferences")
         
         if intent_level == 2:
             # Mức 2: So sánh sản phẩm trực tiếp
@@ -691,6 +696,7 @@ def buyer_node(state: AgentState) -> Dict[str, Any]:
                 product_list,
                 plan=plan,
                 relaxation_notes=relaxation_notes,
+                user_preferences=user_preferences,
             )
         else:
             # Mức 3: Tạo báo cáo đầy đủ
@@ -700,6 +706,7 @@ def buyer_node(state: AgentState) -> Dict[str, Any]:
                 product_list,
                 plan=plan,
                 relaxation_notes=relaxation_notes,
+                user_preferences=user_preferences,
             )
         
         result["previous_agent"] = current_agent
