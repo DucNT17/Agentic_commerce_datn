@@ -1,4 +1,5 @@
 import json
+import time
 import traceback
 from decimal import Decimal
 from datetime import datetime
@@ -30,6 +31,25 @@ class CustomJSONEncoder(json.JSONEncoder):
         if isinstance(obj, datetime):
             return obj.isoformat()
         return super().default(obj)
+
+_EMBEDDINGS_AVAILABLE_CACHE: tuple[float, bool] | None = None
+_EMBEDDINGS_CHECK_TTL_SECONDS = 60.0
+
+
+def _has_any_product_embeddings(db: Session) -> bool:
+    """Fast cached check so we skip embedding HTTP calls when no product vectors exist yet."""
+    global _EMBEDDINGS_AVAILABLE_CACHE
+    now = time.monotonic()
+    if _EMBEDDINGS_AVAILABLE_CACHE is not None and (now - _EMBEDDINGS_AVAILABLE_CACHE[0]) < _EMBEDDINGS_CHECK_TTL_SECONDS:
+        return _EMBEDDINGS_AVAILABLE_CACHE[1]
+    try:
+        exists = db.query(ProductDBModel.id).filter(ProductDBModel.embedding.isnot(None)).limit(1).first() is not None
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        exists = False
+    _EMBEDDINGS_AVAILABLE_CACHE = (now, exists)
+    return exists
+
 
 # from app.services.ebay_service import ebay_services
 
@@ -178,7 +198,7 @@ def query_local_database_tool(
         if not effective_semantic_text and general_keywords:
             effective_semantic_text = " ".join(kw for kw in general_keywords if kw)
 
-        if settings.enable_hybrid_search and effective_semantic_text:
+        if settings.enable_hybrid_search and effective_semantic_text and _has_any_product_embeddings(db):
             query_vector = embed_text(effective_semantic_text)
             if query_vector is not None:
                 try:
@@ -278,7 +298,7 @@ def query_ebay_api_tool(
                     keywords=keywords,
                     min_price_usd=float(min_price_usd) if min_price_usd else None,
                     max_price_usd=float(max_price_usd) if max_price_usd else None,
-                    limit=10 
+                    limit=5
                 ))
                 return result
             finally:

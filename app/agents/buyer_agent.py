@@ -7,7 +7,11 @@ from typing import List, Optional, Dict, Any, Literal
 
 from app.graph.activity import emit_activity
 from app.graph.state import AgentState
-from app.config import llm, settings
+from app.config import (
+    invoke_chat_with_fallback,
+    invoke_structured_with_fallback,
+    settings,
+)
 from app.config.config import extract_text_content
 from app.services.scoring_service import (
     ScoringError,
@@ -18,7 +22,7 @@ from app.services.scoring_service import (
     score_products_with_llm,
 )
 from app.helpers.product_helpers import (
-    serialize_products,
+    serialize_products_compact,
     filter_products_by_indices,
     get_product_summary_for_analysis,
 )
@@ -133,8 +137,6 @@ def _analyze_follow_up_intent(
     # Tạo summary ngắn gọn để tiết kiệm token
     product_summary = get_product_summary_for_analysis(product_list)
     
-    structured_llm = llm.with_structured_output(FollowUpQuery)
-    
     analysis_prompt = f"""Bạn là một AI phân tích. Đọc yêu cầu cuối cùng của người dùng.
 
 Người dùng vừa xem một báo cáo sản phẩm gồm các sản phẩm sau:
@@ -150,7 +152,7 @@ Hãy xác định:
 5. Người dùng có yêu cầu THAY ĐỔI TRỌNG SỐ / ƯU TIÊN để xếp hạng lại các sản phẩm hiện tại không (re_rank_profile / re_rank_weights)?
 """
     
-    return structured_llm.invoke(analysis_prompt)
+    return invoke_structured_with_fallback(FollowUpQuery, analysis_prompt)
 
 
 def _handle_follow_up_query(
@@ -252,8 +254,8 @@ def _handle_follow_up_query(
                 f"{follow_up_analysis.more_details_item} trong báo cáo."
             )
     
-    # Serialize chỉ các sản phẩm liên quan để tiết kiệm token
-    products_json = serialize_products(target_products)
+    # Serialize gọn chỉ các sản phẩm liên quan để tiết kiệm token & tăng tốc độ
+    products_json = serialize_products_compact(target_products, max_items=settings.buyer_report_max_products)
     # Escape các dấu {} để Langchain không hiểu nhầm là template variables
     products_json_escaped = products_json.replace("{", "{{").replace("}", "}}")
     
@@ -315,8 +317,7 @@ def _handle_follow_up_query(
         status="running",
         kind="agent",
     )
-    chain = prompt | llm.with_config(tags=["buyer_response"])
-    response = chain.invoke({})
+    response = invoke_chat_with_fallback(prompt, {}, tags=["buyer_response"])
     response_text = extract_text_content(response.content)
     emit_activity(
         "buyer_followup",
@@ -392,20 +393,27 @@ def _generate_initial_report(
             else "Chuyển sang so sánh trực tiếp theo thông số"
         ),
     )
+    # --- Bước 5: Chọn Top N sản phẩm điểm cao nhất & serialize gọn cho LLM ---
+    top_n = settings.buyer_report_max_products
+    if scored_list:
+        top_scored = scored_list[:top_n]
+        top_products = [
+            product_list[int(s["product_index"])]
+            for s in top_scored
+            if 0 <= int(s["product_index"]) < len(product_list)
+        ]
+    else:
+        top_scored = []
+        top_products = product_list[:top_n]
+
     scores_table = format_scores_for_prompt(
-        scored_list,
+        top_scored,
         category,
-        product_list,
+        top_products,
         weights=active_weights,
         profile_label=profile_label,
     )
-    logger.info(
-        "Buyer: scoring done, top={}",
-        scored_list[0]["product_name"] if scored_list else "N/A",
-    )
-    
-    # --- Bước 5: Serialize sản phẩm để LLM lấy thông tin chi tiết ---
-    products_json = serialize_products(product_list)
+    products_json = serialize_products_compact(top_products)
     products_json_escaped = products_json.replace("{", "{{").replace("}", "}}")
     scores_table_escaped = scores_table.replace("{", "{{").replace("}", "}}")
 
@@ -484,6 +492,7 @@ Gợi ý cụ thể:
 Cuối báo cáo, gợi ý 2-3 câu hỏi người dùng có thể hỏi tiếp (bao gồm gợi ý thay đổi trọng số, VD: *"Ưu tiên pin 40% và giá 30% rồi xếp hạng lại"*).
 
 ### NGUYÊN TẮC VIẾT ###
+- **SÚC TÍCH, DỄ ĐỌC**: Viết ngắn gọn, tập trung số liệu quan trọng (mỗi sản phẩm 2-3 ưu điểm, 1-2 nhược điểm ngắn), tránh dài dòng lặp ý.
 - **SỬ DỤNG ĐIỂM SỐ TỪ BẢNG HỆ THỐNG** — không tự tính lại; nếu bảng trống thì không bịa điểm
 - Dùng **Markdown** với emoji để dễ đọc
 - Mọi nhận định PHẢI dựa trên DỮ LIỆU CỤ THỂ
@@ -502,8 +511,7 @@ Cuối báo cáo, gợi ý 2-3 câu hỏi người dùng có thể hỏi tiếp 
         status="running",
         kind="agent",
     )
-    chain = prompt | llm.with_config(tags=["buyer_response"])
-    response = chain.invoke({})
+    response = invoke_chat_with_fallback(prompt, {}, tags=["buyer_response"])
     report_text = extract_text_content(response.content)
     emit_activity(
         "buyer_write",
@@ -574,15 +582,26 @@ def _generate_comparison_only(
             else "So sánh trực tiếp theo thông số"
         ),
     )
+    top_n = min(4, settings.buyer_report_max_products)
+    top_scored = scored_list[:top_n] if scored_list else []
+    top_products = (
+        [
+            product_list[int(s["product_index"])]
+            for s in top_scored
+            if 0 <= int(s["product_index"]) < len(product_list)
+        ]
+        if top_scored
+        else product_list[:top_n]
+    )
     scores_table = format_scores_for_prompt(
-        scored_list,
+        top_scored,
         category,
-        product_list,
+        top_products,
         weights=active_weights,
         profile_label=profile_label,
     )
     
-    products_json = serialize_products(product_list)
+    products_json = serialize_products_compact(top_products)
     products_json_escaped = products_json.replace("{", "{{").replace("}", "}}")
     scores_table_escaped = scores_table.replace("{", "{{").replace("}", "}}")
     relaxation_section = ""
@@ -650,8 +669,7 @@ Cột "Thắng" ghi tên SP thắng ở tiêu chí đó. Điểm số lấy CHÍ
         status="running",
         kind="agent",
     )
-    chain = prompt | llm.with_config(tags=["buyer_response"])
-    response = chain.invoke({})
+    response = invoke_chat_with_fallback(prompt, {}, tags=["buyer_response"])
     report_text = extract_text_content(response.content)
     emit_activity(
         "buyer_compare",

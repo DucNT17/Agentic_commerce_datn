@@ -292,8 +292,37 @@ def data_node(state: AgentState) -> Dict[str, Any]:
     max_price_usd = int(plan["max_price"] / rate) if plan.get("max_price") else None
     relaxation_notes: List[str] = []
 
-    # --- Local DB (per target + automatic self-correction relaxation when too sparse) ---
-    logger.info("Data agent: querying local DB ({} target(s))", len(targets))
+    # --- Local DB + eBay IN PARALLEL (overlaps DB & network latency) ---
+    min_threshold = 1 if len(targets) > 1 else settings.min_search_results_before_relax
+
+    queries: List[str] = []
+    for target in targets:
+        queries.extend(build_ebay_queries(target))
+    queries = list(dict.fromkeys(q for q in queries if q))
+
+    def _run_local_all() -> Tuple[List[Dict[str, Any]], List[str]]:
+        local_notes: List[str] = []
+        buckets: List[List[Dict[str, Any]]] = []
+        for target in targets:
+            bucket = _search_local_db(target)
+            if len(bucket) < min_threshold:
+                for stage in (1, 2):
+                    relaxed_target, note = relax_search_target(target, stage)
+                    if not note:
+                        continue
+                    extra = _search_local_db(relaxed_target)
+                    if extra:
+                        bucket = dedupe_products(bucket + extra)
+                        if note not in local_notes:
+                            local_notes.append(note)
+                        logger.info("Data agent relaxation stage {} added hits (total={})", stage, len(bucket))
+                    if len(bucket) >= min_threshold:
+                        break
+            buckets.append(bucket)
+        merged_local = _interleave_buckets(buckets) if len(buckets) > 1 else (buckets[0] if buckets else [])
+        return merged_local, local_notes
+
+    logger.info("Data agent: querying local DB ({} target(s)) & eBay ({} queries) in parallel", len(targets), len(queries))
     emit_activity(
         "tool_local_db",
         "Tìm kiếm CSDL nội bộ (Tiki/Lazada + Hybrid Search)",
@@ -302,52 +331,7 @@ def data_node(state: AgentState) -> Dict[str, Any]:
         tool="local-db-search-tool",
         detail=f"{len(targets)} truy vấn • danh mục: {plan.get('category') or 'Tất cả'}",
     )
-    min_threshold = 1 if len(targets) > 1 else settings.min_search_results_before_relax
-    local_buckets: List[List[Dict[str, Any]]] = []
-    for target in targets:
-        bucket = _search_local_db(target)
-        if len(bucket) < min_threshold:
-            for stage in (1, 2):
-                relaxed_target, note = relax_search_target(target, stage)
-                if not note:
-                    continue
-                extra = _search_local_db(relaxed_target)
-                if extra:
-                    bucket = dedupe_products(bucket + extra)
-                    if note not in relaxation_notes:
-                        relaxation_notes.append(note)
-                    logger.info("Data agent relaxation stage {} added hits (total={})", stage, len(bucket))
-                if len(bucket) >= min_threshold:
-                    break
-        local_buckets.append(bucket)
-    local_data = _interleave_buckets(local_buckets) if len(local_buckets) > 1 else (local_buckets[0] if local_buckets else [])
-    emit_activity(
-        "tool_local_db",
-        "Tìm kiếm CSDL nội bộ (Tiki/Lazada + Hybrid Search)",
-        status="done",
-        kind="tool",
-        tool="local-db-search-tool",
-        detail=f"Tìm thấy {len(local_data)} sản phẩm",
-    )
-    if relaxation_notes:
-        emit_activity(
-            "relaxation",
-            "Tự động nới lỏng bộ lọc tìm kiếm",
-            status="done",
-            kind="agent",
-            detail="; ".join(relaxation_notes),
-        )
-
-    # --- eBay (parallel across targets/queries, bounded) ---
-    queries: List[str] = []
-    for target in targets:
-        queries.extend(build_ebay_queries(target))
-    # Deduplicate identical query strings while preserving order
-    queries = list(dict.fromkeys(q for q in queries if q))
-
-    ebay_buckets: Dict[str, List[Dict[str, Any]]] = {q: [] for q in queries}
     if queries:
-        logger.info("Data agent: querying eBay ({} queries)", len(queries))
         emit_activity(
             "tool_ebay",
             "Tìm kiếm sản phẩm quốc tế qua eBay API",
@@ -356,17 +340,48 @@ def data_node(state: AgentState) -> Dict[str, Any]:
             tool="ebay-api-search-tool",
             detail=", ".join(queries[:3]),
         )
-        with ThreadPoolExecutor(max_workers=min(EBAY_MAX_WORKERS, len(queries))) as pool:
-            futures = {
-                pool.submit(_search_ebay, query, min_price_usd, max_price_usd): query
-                for query in queries
-            }
-            for future in as_completed(futures):
-                query = futures[future]
+
+    local_data: List[Dict[str, Any]] = []
+    ebay_buckets: Dict[str, List[Dict[str, Any]]] = {q: [] for q in queries}
+    max_workers = max(1, min(EBAY_MAX_WORKERS + 1, len(queries) + 1))
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        local_future = pool.submit(_run_local_all)
+        ebay_futures = {
+            pool.submit(_search_ebay, query, min_price_usd, max_price_usd): query
+            for query in queries
+        }
+        all_futures = [local_future, *ebay_futures.keys()]
+        for future in as_completed(all_futures):
+            if future is local_future:
+                try:
+                    local_data, local_notes = future.result()
+                    relaxation_notes.extend(local_notes)
+                except Exception as exc:  # noqa: BLE001
+                    logger.error("Local DB parallel worker failed: {}", exc)
+                emit_activity(
+                    "tool_local_db",
+                    "Tìm kiếm CSDL nội bộ (Tiki/Lazada + Hybrid Search)",
+                    status="done",
+                    kind="tool",
+                    tool="local-db-search-tool",
+                    detail=f"Tìm thấy {len(local_data)} sản phẩm",
+                )
+            else:
+                query = ebay_futures[future]
                 try:
                     ebay_buckets[query] = future.result()
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("eBay worker failed for '{}': {}", query, exc)
+
+    if relaxation_notes:
+        emit_activity(
+            "relaxation",
+            "Tự động nới lỏng bộ lọc tìm kiếm",
+            status="done",
+            kind="agent",
+            detail="; ".join(relaxation_notes),
+        )
 
     ordered_ebay_buckets = [ebay_buckets[q] for q in queries if ebay_buckets[q]]
     ebay_data = (

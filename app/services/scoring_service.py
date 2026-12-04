@@ -215,7 +215,7 @@ CATEGORY_LAPTOP_KEYWORDS = [
 ]
 
 SCORING_CACHE_TTL = int(os.getenv("SCORING_CACHE_TTL_SECONDS", "600"))
-SCORING_MAX_PRODUCTS = int(os.getenv("SCORING_MAX_PRODUCTS", "15"))
+SCORING_MAX_PRODUCTS = int(os.getenv("SCORING_MAX_PRODUCTS", "8"))
 
 _CACHE: dict[str, tuple[float, List[Dict[str, Any]]]] = {}
 _CACHE_LOCK = threading.Lock()
@@ -651,13 +651,15 @@ def score_products_with_llm(
     active_weights = weights or DEFAULT_WEIGHTS_BY_CATEGORY[category]
 
     # Import lazily so pure helpers stay usable without an API key.
-    from app.config import llm
+    from app.config import invoke_structured_with_fallback, settings
+    from app.helpers.product_helpers import serialize_products_compact
 
-    scored_products = products[:SCORING_MAX_PRODUCTS]
-    if len(products) > SCORING_MAX_PRODUCTS:
+    max_products = min(SCORING_MAX_PRODUCTS, settings.scoring_max_products)
+    scored_products = products[:max_products]
+    if len(products) > max_products:
         logger.warning(
             "Scoring only the first {} of {} products to bound latency/cost",
-            SCORING_MAX_PRODUCTS,
+            max_products,
             len(products),
         )
 
@@ -667,11 +669,7 @@ def score_products_with_llm(
         logger.info("Scoring cache hit ({} products), applying active weights", len(cached))
         return rerank_scored_products(cached, category, active_weights)
 
-    serialized = json.dumps(
-        [_as_dict(product) for product in scored_products],
-        ensure_ascii=False,
-        default=str,
-    )
+    serialized = serialize_products_compact(scored_products)
     if category == "laptop":
         output_model = LaptopScoringResult
     elif category == "tablet":
@@ -679,7 +677,6 @@ def score_products_with_llm(
     else:
         output_model = PhoneScoringResult
 
-    structured_llm = llm.with_structured_output(output_model)
     expected = len(scored_products)
 
     last_error: Exception | None = None
@@ -701,7 +698,7 @@ Dữ liệu sản phẩm (index 0..{expected - 1}):
 {serialized}
 """
         try:
-            result = structured_llm.invoke(prompt)
+            result = invoke_structured_with_fallback(output_model, prompt)
             validate_scores(result.scores, expected)
             valid = True
             break

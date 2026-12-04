@@ -59,6 +59,67 @@ def serialize_products(product_list: List[Any]) -> str:
         return str(product_list)
 
 
+_COMPACT_SPEC_KEYS = (
+    "cpu",
+    "gpu",
+    "ram",
+    "storage",
+    "display",
+    "battery",
+    "camera",
+    "weight",
+    "os",
+)
+
+
+def to_compact_product_dict(product: Any) -> dict:
+    """Strip verbose descriptions/duplicate spec keys to cut LLM prompt tokens ~60%."""
+    if hasattr(product, "model_dump"):
+        raw = product.model_dump()
+    elif isinstance(product, dict):
+        raw = product
+    else:
+        raw = dict(getattr(product, "__dict__", {}))
+
+    raw_specs = raw.get("specifications") or {}
+    compact_specs: dict = {}
+    if isinstance(raw_specs, dict):
+        for key in _COMPACT_SPEC_KEYS:
+            val = raw_specs.get(key)
+            if val is not None and str(val).strip():
+                compact_specs[key] = str(val).strip()[:120]
+        # Keep up to 4 extra non-canonical specs if canonical keys are sparse
+        if len(compact_specs) < 5:
+            for k, v in raw_specs.items():
+                if k in compact_specs or v is None or not str(v).strip():
+                    continue
+                compact_specs[str(k)] = str(v).strip()[:100]
+                if len(compact_specs) >= 8:
+                    break
+
+    return {
+        "name": raw.get("name"),
+        "brand": raw.get("brand"),
+        "category": raw.get("category"),
+        "source": raw.get("source"),
+        "price_vnd": float(raw["price_vnd"]) if raw.get("price_vnd") is not None else None,
+        "url": raw.get("url"),
+        "image_url": raw.get("image_url"),
+        "rating_score": raw.get("rating_score"),
+        "review_count": raw.get("review_count"),
+        "specifications": compact_specs,
+    }
+
+
+def serialize_products_compact(product_list: List[Any], max_items: int | None = None) -> str:
+    """Compact JSON serialization for low-latency LLM scoring & report generation."""
+    if not product_list:
+        return "[]"
+    subset = product_list[:max_items] if max_items else product_list
+    compact = [to_compact_product_dict(p) for p in subset]
+    return json.dumps(compact, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
 def filter_products_by_indices(product_list: List[Any], indices: List[int]) -> List[Any]:
     """
     Lọc danh sách sản phẩm theo số thứ tự (1-based index từ phía người dùng).

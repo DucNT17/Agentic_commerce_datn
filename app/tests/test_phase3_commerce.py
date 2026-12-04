@@ -8,6 +8,9 @@ from fastapi import HTTPException
 
 from app.api.chat import build_commerce_ui_payload
 from app.api.commerce import _assert_watchlist_owner
+from app.agents.planner_agent import planner_node
+from app.graph.workflow import is_fast_greeting
+from app.helpers.product_helpers import serialize_products_compact
 from app.models.commerce import summarize_price_trend
 from app.scripts.ingest_lazada import parse_lazada_row
 from app.services.spec_normalizer import (
@@ -141,3 +144,29 @@ def test_build_commerce_ui_payload_orders_by_score():
     assert payload["products"][0]["rank"] == 1
     assert payload["products"][0]["weightedTotal"] == 9.0
     assert payload["products"][0]["criteriaScores"]["camera"] == 8.8
+
+
+def test_latency_optimizations_fast_greeting_planner_bypass_and_compact_json():
+    assert is_fast_greeting("Xin chào!") is True
+    assert is_fast_greeting("Hello") is True
+    assert is_fast_greeting("Tìm điện thoại dưới 15 triệu") is False
+
+    # When Manager already produced plan in a single call, planner_node reuses it with 0 LLM calls
+    precomputed = {"category": "Điện thoại Smartphone", "scoring_profile": "gaming"}
+    out = planner_node({"plan": precomputed, "messages": [], "user_request": ""})
+    assert out["plan"] == precomputed
+
+    compact_str = serialize_products_compact(
+        [
+            {
+                "name": "Phone X",
+                "price_vnd": 15_000_000,
+                "url": "https://tiki.vn/x",
+                "description": "A" * 2000,
+                "specifications": {"ram": "12GB", "battery": "5000mAh", "unused_long": "B" * 500},
+            }
+        ]
+    )
+    assert "AAA" not in compact_str
+    assert "12GB" in compact_str
+    assert "5000mAh" in compact_str

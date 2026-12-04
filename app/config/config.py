@@ -82,8 +82,9 @@ class AppSettings(BaseSettings):
     rate_limit_chat_per_minute: int = Field(default=20, ge=1)
     rate_limit_auth_per_minute: int = Field(default=10, ge=1)
 
-    # Scoring engine
-    scoring_max_products: int = Field(default=15, ge=1, le=30)
+    # Scoring & report engine
+    scoring_max_products: int = Field(default=8, ge=1, le=30)
+    buyer_report_max_products: int = Field(default=6, ge=1, le=20)
     scoring_cache_ttl_seconds: int = Field(default=600, ge=0)
 
     # Phase 2 AI Engine features
@@ -146,23 +147,27 @@ class LLMConfig(BaseSettings):
     # Google AI Studio (Gemini) Configuration
     google_api_key: str = Field(default="", description="Google AI Studio API Key")
     google_model: str = Field(
-        default="gemini-3.5-flash-lite",
-        description="Google Gemini model name",
+        default="gemini-3.1-flash-lite",
+        description="Primary Google Gemini model name",
+    )
+    google_fallback_model: str = Field(
+        default="gemini-3-flash-preview",
+        description="Fallback Google Gemini model used automatically on 503/429 spikes",
     )
     google_embedding_model: str = Field(
         default="models/gemini-embedding-001",
         description="Google embedding model for pgvector hybrid search",
     )
     llm_timeout_seconds: int = Field(
-        default=45,
+        default=30,
         ge=5,
         description="Per-call HTTP timeout for LLM requests (seconds)",
     )
     llm_max_retries: int = Field(
-        default=2,
+        default=1,
         ge=0,
         le=6,
-        description="Max retry attempts on transient LLM errors (keep low to avoid long hangs)",
+        description="Max retry attempts on transient LLM errors (keep low to fail over quickly)",
     )
 
     # OpenAI / OpenAI-compatible Configuration
@@ -201,7 +206,7 @@ def extract_text_content(content: object) -> str:
     return str(content) if content is not None else ""
 
 
-def create_llm(cfg: LLMConfig):
+def create_llm(cfg: LLMConfig, model_override: str | None = None):
     """Instantiate the configured chat model (Google Gemini or OpenAI)."""
     provider = (cfg.llm_provider or "openai").strip().lower()
     if provider == "google":
@@ -209,7 +214,7 @@ def create_llm(cfg: LLMConfig):
 
         google_key = cfg.google_api_key or os.getenv("GOOGLE_API_KEY") or ""
         kwargs = {
-            "model": cfg.google_model,
+            "model": model_override or cfg.google_model,
             "temperature": cfg.openai_temperature,
             "google_api_key": google_key,
             "max_retries": cfg.llm_max_retries,
@@ -221,7 +226,7 @@ def create_llm(cfg: LLMConfig):
 
     api_key = cfg.openai_api_key or os.getenv("OPENAI_API_KEY") or ""
     kwargs = {
-        "model": cfg.openai_model,
+        "model": model_override or cfg.openai_model,
         "temperature": cfg.openai_temperature,
         "max_tokens": cfg.openai_max_tokens,
         "api_key": api_key,
@@ -231,9 +236,56 @@ def create_llm(cfg: LLMConfig):
     return ChatOpenAI(**kwargs)
 
 
+def create_fallback_llm(cfg: LLMConfig):
+    """Create a secondary model for automatic failover on 503/429 spikes."""
+    provider = (cfg.llm_provider or "openai").strip().lower()
+    if provider == "google" and cfg.google_fallback_model and cfg.google_fallback_model != cfg.google_model:
+        return create_llm(cfg, model_override=cfg.google_fallback_model)
+    return None
+
+
+def invoke_structured_with_fallback(schema, prompt_or_template, payload: dict | None = None):
+    """Run ``with_structured_output(schema)`` on primary ``llm`` and fail over to ``fallback_llm``."""
+    from loguru import logger
+
+    candidates = [llm] + ([fallback_llm] if fallback_llm is not None else [])
+    last_exc: Exception | None = None
+    for idx, model in enumerate(candidates):
+        try:
+            structured = model.with_structured_output(schema)
+            if payload is not None:
+                return (prompt_or_template | structured).invoke(payload)
+            return structured.invoke(prompt_or_template)
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if idx + 1 < len(candidates):
+                logger.warning("Primary LLM failed ({}), failing over to fallback model", type(exc).__name__)
+    assert last_exc is not None
+    raise last_exc
+
+
+def invoke_chat_with_fallback(prompt_template, payload: dict, tags: list[str] | None = None):
+    """Invoke a ChatPromptTemplate | llm chain with automatic fallback on transient errors."""
+    from loguru import logger
+
+    candidates = [llm] + ([fallback_llm] if fallback_llm is not None else [])
+    last_exc: Exception | None = None
+    for idx, model in enumerate(candidates):
+        try:
+            runnable = model.with_config(tags=tags) if tags else model
+            return (prompt_template | runnable).invoke(payload)
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if idx + 1 < len(candidates):
+                logger.warning("Primary chat LLM failed ({}), failing over to fallback model", type(exc).__name__)
+    assert last_exc is not None
+    raise last_exc
+
+
 # Initialize settings
 settings = AppSettings()
 llm_settings = LLMConfig()
 
-# Create LLM instance based on LLM_PROVIDER
+# Create LLM instances based on LLM_PROVIDER
 llm = create_llm(llm_settings)
+fallback_llm = create_fallback_llm(llm_settings)

@@ -15,6 +15,7 @@ Luồng chính:
                               (nếu cần xử lý yêu cầu mới)
 """
 
+import re
 from typing import Literal, Dict, Any
 from langgraph.graph import StateGraph, START, END
 from langchain_core.messages import HumanMessage, AIMessage
@@ -22,12 +23,22 @@ from loguru import logger
 
 from app.graph.activity import emit_activity
 from app.graph.state import AgentState
-from app.agents.planner_agent import planner_node
+from app.agents.planner_agent import analyze_intent_and_plan, planner_node
 from app.agents.data_agent import data_node
 from app.agents.buyer_agent import buyer_node
 from app.agents.critic_agent import critic_node
 from app.config import llm
 from app.config.config import extract_text_content
+
+_FAST_GREETING_RE = re.compile(
+    r"^\s*(xin\s*chào|chào(\s+bạn|\s+em|\s+anh|\s+chị|\s+bot|\s+shop)?|hello|hi|hey|alo|bạn\s+là\s+ai|bạn\s+làm\s+(được\s+)?gì\??)\s*[!.?]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_fast_greeting(text: str) -> bool:
+    """Zero-latency fast-path for unambiguous short greetings."""
+    return bool(_FAST_GREETING_RE.match((text or "").strip()))
 
 
 # ==============================================================================
@@ -77,10 +88,33 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
             "user_request": user_input
         }
     
-    emit_activity("manager", "Phân tích ý định yêu cầu", status="running", kind="agent")
-    # Phân tích intent của người dùng
-    intent = _analyze_user_intent(user_input)
-    logger.info(f">>> Manager: Intent phân tích = {intent}")
+    # Fast-path greeting (0 LLM calls, < 1ms)
+    if is_fast_greeting(user_input):
+        emit_activity(
+            "manager",
+            "Phân tích ý định yêu cầu",
+            status="done",
+            kind="agent",
+            detail="Chào hỏi (nhận diện nhanh)",
+        )
+        greeting_response = _generate_greeting_response(user_input)
+        return {
+            "next_agent_to_call": "end",
+            "messages": [AIMessage(content=greeting_response)],
+            "intent_level": 1,
+        }
+
+    emit_activity(
+        "manager",
+        "Phân tích ý định & lập kế hoạch tìm kiếm",
+        status="running",
+        kind="agent",
+    )
+    # Single-shot combined Manager + Planner LLM call (saves 1 full round-trip!)
+    combined = analyze_intent_and_plan(user_input)
+    intent = combined.intent
+    plan_dict = combined.plan.model_dump() if combined.plan is not None else None
+    logger.info(">>> Manager: Intent={} has_plan={}", intent, bool(plan_dict))
     intent_labels = {
         "shopping_report": "Tư vấn & lập báo cáo mua sắm",
         "product_comparison": "So sánh trực tiếp sản phẩm",
@@ -90,7 +124,7 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
     }
     emit_activity(
         "manager",
-        "Phân tích ý định yêu cầu",
+        "Phân tích ý định & lập kế hoạch tìm kiếm",
         status="done",
         kind="agent",
         detail=intent_labels.get(intent, intent),
@@ -102,6 +136,7 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
         return {
             "next_agent_to_call": "planner",
             "user_request": user_input,
+            "plan": plan_dict,
             "intent_level": 3
         }
     elif intent == "product_comparison":
@@ -110,6 +145,7 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
         return {
             "next_agent_to_call": "planner",
             "user_request": user_input,
+            "plan": plan_dict,
             "intent_level": 2
         }
     elif intent == "greeting":
@@ -134,6 +170,7 @@ def manager_node(state: AgentState) -> Dict[str, Any]:
         return {
             "next_agent_to_call": "planner",
             "user_request": user_input,
+            "plan": plan_dict,
             "intent_level": 3
         }
 

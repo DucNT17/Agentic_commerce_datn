@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from typing import Literal, List, Optional, Dict, Any
 from app.graph.activity import emit_activity
 from app.graph.state import AgentState
-from app.config import llm
+from app.config import invoke_structured_with_fallback
 
 class ProductTarget(BaseModel):
     """Một sản phẩm cụ thể trong yêu cầu so sánh nhiều sản phẩm."""
@@ -89,11 +89,88 @@ class ShoppingPlan(BaseModel):
         description="Trọng số tùy chỉnh nếu người dùng nêu rõ tỷ lệ ưu tiên (ví dụ: 'ưu tiên pin 40%, giá 30%' -> {'battery': 0.4, 'value': 0.3}). Để None nếu người dùng không nêu tỷ lệ."
     )
 
+
+class IntentAndPlan(BaseModel):
+    """Combined Manager intent classification + Planner ShoppingPlan in ONE LLM call."""
+    intent: Literal[
+        "shopping_report",
+        "product_comparison",
+        "greeting",
+        "out_of_scope",
+        "unknown",
+    ] = Field(
+        ...,
+        description=(
+            "'greeting': chào hỏi; 'product_comparison': so sánh trực tiếp >=2 sản phẩm cụ thể; "
+            "'shopping_report': tìm/tư vấn sản phẩm điện tử theo tiêu chí; "
+            "'out_of_scope': ngoài mua sắm điện tử; 'unknown': không rõ."
+        ),
+    )
+    plan: Optional[ShoppingPlan] = Field(
+        None,
+        description="Bản kế hoạch ShoppingPlan đầy đủ khi intent là 'shopping_report' hoặc 'product_comparison'. Để None nếu là greeting/out_of_scope.",
+    )
+
+
+def _format_plan_detail(plan_dict: Dict[str, Any]) -> str:
+    plan_parts: List[str] = []
+    if plan_dict.get("category"):
+        plan_parts.append(str(plan_dict["category"]))
+    if plan_dict.get("brand"):
+        plan_parts.append(f"Hãng: {plan_dict['brand']}")
+    if plan_dict.get("max_price"):
+        plan_parts.append(f"<= {plan_dict['max_price'] // 1_000_000}tr")
+    if plan_dict.get("scoring_profile"):
+        plan_parts.append(f"Hồ sơ: {plan_dict['scoring_profile']}")
+    if plan_dict.get("comparison_targets"):
+        plan_parts.append(f"So sánh {len(plan_dict['comparison_targets'])} sản phẩm")
+    return " • ".join(plan_parts) if plan_parts else "Đã tạo kế hoạch tìm kiếm"
+
+
+def analyze_intent_and_plan(user_input: str) -> IntentAndPlan:
+    """Single-shot LLM call performing BOTH intent classification and ShoppingPlan extraction."""
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            (
+                "system",
+                """Bạn là Chuyên gia Điều phối & Phân tích Yêu cầu Mua sắm Điện tử.
+Trong MỘT lần trả lời duy nhất, hãy xác định `intent` VÀ trích xuất `plan` (ShoppingPlan) nếu liên quan mua sắm điện tử.
+
+1. `intent`:
+- "greeting": Chào hỏi, hỏi bạn là ai / làm được gì.
+- "product_comparison": So sánh trực tiếp >= 2 sản phẩm CỤ THỂ có tên rõ ràng (VD: "So sánh iPhone 15 và Samsung S24"). Khi đó tách từng sản phẩm vào `plan.comparison_targets`.
+- "shopping_report": Tìm kiếm/tư vấn điện thoại, laptop, máy tính bảng theo tiêu chí (giá, hãng, chụp ảnh, chơi game, văn phòng...).
+- "out_of_scope": Không liên quan mua sắm sản phẩm điện tử.
+
+2. `plan` (chỉ điền khi intent là shopping_report hoặc product_comparison):
+- `category`: MỘT trong ["Điện thoại Smartphone", "Laptop Truyền Thống", "Laptop Gaming", "Máy tính bảng", "Macbook", "Laptop 2 trong 1", "Laptop"] hoặc null.
+- `min_price`/`max_price`: đổi sang VND (1 triệu = 1000000; "khoảng X triệu" -> X-1 đến X+1 triệu).
+- `brand`: Apple (iPhone/iPad/MacBook), Samsung (Galaxy), Xiaomi (Redmi/Poco), Asus (ROG/ZenBook), Dell, Lenovo, HP, Oppo... Nếu so sánh >=2 hãng thì để null và tách vào `comparison_targets`.
+- `name_keywords`, `spec_keywords`, `general_keywords`: giữ nguyên từ khóa chính.
+- `scoring_profile`: "gaming" | "office_portable" | "camera_first" | "battery_first" | "budget_value" | "balanced".
+- `custom_weights`: chỉ điền nếu người dùng nêu rõ % (VD: {{"battery": 0.4, "camera": 0.3}}).""",
+            ),
+            ("user", "Yêu cầu người dùng: {input}"),
+        ]
+    )
+    return invoke_structured_with_fallback(IntentAndPlan, prompt, {"input": user_input})
+
 def planner_node(state: AgentState) -> Dict[str, Any]:
     """
-    Node Lập Kế Hoạch: Phân tích yêu cầu của người dùng và tạo ra 
-    một bản kế hoạch có cấu trúc (ShoppingPlan) cho DataAgent.
+    Node Lập Kế Hoạch: Nếu Manager đã lập kế hoạch gộp sẵn trong state['plan'],
+    tái sử dụng ngay (0 LLM call); ngược lại gọi LLM trích xuất ShoppingPlan.
     """
+    existing_plan = state.get("plan")
+    if isinstance(existing_plan, dict) and existing_plan:
+        emit_activity(
+            "planner",
+            "Lập kế hoạch tìm kiếm & trích xuất tiêu chí",
+            status="done",
+            kind="agent",
+            detail=_format_plan_detail(existing_plan),
+        )
+        return {"plan": existing_plan}
+
     prompt = ChatPromptTemplate.from_messages(
         [
             (
@@ -343,17 +420,11 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
         ]
     )
 
-    # Sử dụng .with_structured_output để ép LLM trả về đúng format Pydantic
-    structured_llm = llm.with_structured_output(ShoppingPlan)
-    
-    chain = prompt | structured_llm
-    
     # Chỉ lấy tin nhắn cuối cùng của người dùng để phân tích
-    # (Nếu state['messages'] rỗng, dùng 'user_request' đã được lưu riêng)
     if state['messages']:
         user_input = state['messages'][-1].content
     else:
-        user_input = state.get('user_request', '') # Lấy từ user_request nếu messages rỗng
+        user_input = state.get('user_request', '')
 
     emit_activity(
         "planner",
@@ -361,28 +432,15 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
         status="running",
         kind="agent",
     )
-    result = chain.invoke({"input": user_input})
+    result = invoke_structured_with_fallback(ShoppingPlan, prompt, {"input": user_input})
     plan_dict = result.model_dump()
-
-    plan_parts: List[str] = []
-    if plan_dict.get("category"):
-        plan_parts.append(str(plan_dict["category"]))
-    if plan_dict.get("brand"):
-        plan_parts.append(f"Hãng: {plan_dict['brand']}")
-    if plan_dict.get("max_price"):
-        plan_parts.append(f"<= {plan_dict['max_price'] // 1_000_000}tr")
-    if plan_dict.get("scoring_profile"):
-        plan_parts.append(f"Hồ sơ: {plan_dict['scoring_profile']}")
-    if plan_dict.get("comparison_targets"):
-        plan_parts.append(f"So sánh {len(plan_dict['comparison_targets'])} sản phẩm")
 
     emit_activity(
         "planner",
         "Lập kế hoạch tìm kiếm & trích xuất tiêu chí",
         status="done",
         kind="agent",
-        detail=" • ".join(plan_parts) if plan_parts else "Đã tạo kế hoạch tìm kiếm",
+        detail=_format_plan_detail(plan_dict),
     )
 
-    # Trả về một dict để cập nhật vào 'plan' trong AgentState
     return {"plan": plan_dict}
