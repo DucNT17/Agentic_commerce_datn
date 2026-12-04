@@ -1,9 +1,10 @@
-"""Deterministic weighted scoring for shopping products.
+"""Deterministic & intent-aware weighted scoring for shopping products.
 
-The LLM only scores individual criteria (structured output).  The final score
-is computed in Python with fixed weights, so the ranking is reproducible and
-can be unit tested.  Validation ensures the LLM returns exactly one score per
-input product and that indices are a faithful permutation of ``range(n)``.
+The LLM only scores individual criteria (structured output). The final weighted
+total is computed deterministically in Python using either a category's default
+weights, an intent-aware scoring profile (e.g. gaming, camera_first,
+office_portable, battery_first, budget_value), or user-specified custom weights
+normalized to sum to 1.0.
 """
 
 import copy
@@ -12,13 +13,23 @@ import json
 import os
 import threading
 import time
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from loguru import logger
 from pydantic import BaseModel, Field
 
+CategoryType = Literal["laptop", "phone", "tablet"]
+ScoringProfileType = Literal[
+    "balanced",
+    "gaming",
+    "office_portable",
+    "camera_first",
+    "battery_first",
+    "budget_value",
+]
+
 # ---------------------------------------------------------------------------
-# Weights (sum = 1.0)
+# Default weights per category (sum = 1.0)
 # ---------------------------------------------------------------------------
 
 LAPTOP_WEIGHTS: Dict[str, float] = {
@@ -39,6 +50,151 @@ PHONE_WEIGHTS: Dict[str, float] = {
     "ram_storage": 0.10,
     "value": 0.10,
 }
+
+TABLET_WEIGHTS: Dict[str, float] = {
+    "performance": 0.20,
+    "display": 0.25,
+    "battery": 0.20,
+    "ram_storage": 0.15,
+    "portability": 0.10,
+    "value": 0.10,
+}
+
+DEFAULT_WEIGHTS_BY_CATEGORY: Dict[CategoryType, Dict[str, float]] = {
+    "laptop": LAPTOP_WEIGHTS,
+    "phone": PHONE_WEIGHTS,
+    "tablet": TABLET_WEIGHTS,
+}
+
+# Intent-aware scoring profiles (each sums to 1.0)
+SCORING_PROFILES: Dict[CategoryType, Dict[str, Dict[str, float]]] = {
+    "laptop": {
+        "balanced": LAPTOP_WEIGHTS,
+        "gaming": {
+            "performance": 0.36,
+            "ram": 0.16,
+            "storage": 0.10,
+            "display": 0.18,
+            "battery": 0.05,
+            "value": 0.10,
+            "build": 0.05,
+        },
+        "office_portable": {
+            "performance": 0.18,
+            "ram": 0.14,
+            "storage": 0.10,
+            "display": 0.15,
+            "battery": 0.22,
+            "value": 0.09,
+            "build": 0.12,
+        },
+        "battery_first": {
+            "performance": 0.16,
+            "ram": 0.12,
+            "storage": 0.08,
+            "display": 0.14,
+            "battery": 0.32,
+            "value": 0.10,
+            "build": 0.08,
+        },
+        "budget_value": {
+            "performance": 0.20,
+            "ram": 0.14,
+            "storage": 0.08,
+            "display": 0.12,
+            "battery": 0.12,
+            "value": 0.28,
+            "build": 0.06,
+        },
+    },
+    "phone": {
+        "balanced": PHONE_WEIGHTS,
+        "gaming": {
+            "performance": 0.36,
+            "camera": 0.08,
+            "battery": 0.22,
+            "display": 0.18,
+            "ram_storage": 0.10,
+            "value": 0.06,
+        },
+        "camera_first": {
+            "performance": 0.16,
+            "camera": 0.36,
+            "battery": 0.16,
+            "display": 0.14,
+            "ram_storage": 0.10,
+            "value": 0.08,
+        },
+        "battery_first": {
+            "performance": 0.16,
+            "camera": 0.14,
+            "battery": 0.36,
+            "display": 0.14,
+            "ram_storage": 0.08,
+            "value": 0.12,
+        },
+        "budget_value": {
+            "performance": 0.20,
+            "camera": 0.14,
+            "battery": 0.18,
+            "display": 0.12,
+            "ram_storage": 0.08,
+            "value": 0.28,
+        },
+    },
+    "tablet": {
+        "balanced": TABLET_WEIGHTS,
+        "gaming": {
+            "performance": 0.34,
+            "display": 0.24,
+            "battery": 0.18,
+            "ram_storage": 0.12,
+            "portability": 0.05,
+            "value": 0.07,
+        },
+        "office_portable": {
+            "performance": 0.20,
+            "display": 0.20,
+            "battery": 0.22,
+            "ram_storage": 0.14,
+            "portability": 0.16,
+            "value": 0.08,
+        },
+        "battery_first": {
+            "performance": 0.15,
+            "display": 0.20,
+            "battery": 0.35,
+            "ram_storage": 0.10,
+            "portability": 0.10,
+            "value": 0.10,
+        },
+        "budget_value": {
+            "performance": 0.16,
+            "display": 0.20,
+            "battery": 0.18,
+            "ram_storage": 0.12,
+            "portability": 0.06,
+            "value": 0.28,
+        },
+    },
+}
+
+PROFILE_DISPLAY_LABELS: Dict[str, str] = {
+    "balanced": "Cân bằng",
+    "gaming": "Ưu tiên Gaming / Hiệu năng cao",
+    "office_portable": "Văn phòng & Mỏng nhẹ",
+    "camera_first": "Ưu tiên Camera / Chụp ảnh",
+    "battery_first": "Ưu tiên Thời lượng Pin",
+    "budget_value": "Ưu tiên Hiệu năng/Giá (Value)",
+    "custom": "Trọng số tùy chỉnh theo yêu cầu",
+}
+
+CATEGORY_TABLET_KEYWORDS = [
+    "máy tính bảng",
+    "may tinh bang",
+    "tablet",
+    "ipad",
+]
 
 CATEGORY_PHONE_KEYWORDS = [
     "điện thoại",
@@ -109,12 +265,33 @@ class PhoneCriteriaScore(BaseModel):
     value_score: float = Field(ge=0, le=10)
 
 
+class TabletCriteriaScore(BaseModel):
+    """Điểm số từng tiêu chí cho MÁY TÍNH BẢNG (0-10 mỗi tiêu chí)."""
+
+    product_index: int = Field(
+        ge=0,
+        description="Vị trí sản phẩm trong danh sách đầu vào, bắt đầu từ 0.",
+    )
+    product_name: str = Field(description="Tên sản phẩm (để đối chiếu, không dùng làm khóa).")
+
+    performance_score: float = Field(ge=0, le=10)
+    display_score: float = Field(ge=0, le=10)
+    battery_score: float = Field(ge=0, le=10)
+    ram_storage_score: float = Field(ge=0, le=10)
+    portability_score: float = Field(ge=0, le=10)
+    value_score: float = Field(ge=0, le=10)
+
+
 class LaptopScoringResult(BaseModel):
     scores: List[LaptopCriteriaScore]
 
 
 class PhoneScoringResult(BaseModel):
     scores: List[PhoneCriteriaScore]
+
+
+class TabletScoringResult(BaseModel):
+    scores: List[TabletCriteriaScore]
 
 
 # ---------------------------------------------------------------------------
@@ -136,29 +313,143 @@ def product_name(product: Any) -> str:
     return str(getattr(product, "name", "") or "")
 
 
-def detect_category(products: List[Any]) -> Literal["laptop", "phone"]:
-    """Classify by majority vote over every product's category text."""
+def detect_category(products: List[Any]) -> CategoryType:
+    """Classify by majority vote over every product's category text.
+
+    Tablet keywords are checked before laptop keywords so 'Máy tính bảng' is
+    never misclassified as 'máy tính' (laptop).
+    """
+    tablet_votes = 0
     phone_votes = 0
     laptop_votes = 0
 
     for product in products:
         category = str(_as_dict(product).get("category") or "").lower()
-        if any(keyword in category for keyword in CATEGORY_PHONE_KEYWORDS):
+        name = product_name(product).lower()
+        combined = f"{category} {name}"
+        if any(keyword in category for keyword in CATEGORY_TABLET_KEYWORDS) or "ipad" in combined:
+            tablet_votes += 1
+        elif any(keyword in category for keyword in CATEGORY_PHONE_KEYWORDS):
             phone_votes += 1
         elif any(keyword in category for keyword in CATEGORY_LAPTOP_KEYWORDS):
             laptop_votes += 1
 
+    if tablet_votes > phone_votes and tablet_votes >= laptop_votes and tablet_votes > 0:
+        return "tablet"
     if phone_votes > laptop_votes:
         return "phone"
     return "laptop"
 
 
-def compute_weighted_total(score: Dict[str, Any], category: Literal["laptop", "phone"]) -> float:
-    weights = LAPTOP_WEIGHTS if category == "laptop" else PHONE_WEIGHTS
+def infer_scoring_profile(
+    general_keywords: Optional[List[str]] = None,
+    user_request: str = "",
+) -> ScoringProfileType:
+    """Infer a scoring profile from user intent/general keywords."""
+    text = " ".join(general_keywords or []) + " " + (user_request or "")
+    text_lower = text.lower()
+
+    if any(kw in text_lower for kw in ("gaming", "chơi game", "đồ họa", "render", "rtx", "fps")):
+        return "gaming"
+    if any(kw in text_lower for kw in ("chụp ảnh", "camera", "quay phim", "chụp đêm", "selfie")):
+        return "camera_first"
+    if any(kw in text_lower for kw in ("pin trâu", "pin tốt", "pin lâu", "pin khỏe", "thời lượng pin")):
+        return "battery_first"
+    if any(kw in text_lower for kw in ("văn phòng", "mỏng nhẹ", "di động", "sinh viên", "học tập", "mang đi")):
+        return "office_portable"
+    if any(kw in text_lower for kw in ("giá rẻ", "tiết kiệm", "ngon bổ rẻ", "đáng tiền", "p/p")):
+        return "budget_value"
+    return "balanced"
+
+
+def normalize_weights(
+    weights: Dict[str, float],
+    valid_keys: List[str],
+) -> Dict[str, float]:
+    """Deterministically normalize weights over valid_keys so they sum to 1.0."""
+    filtered = {k: max(0.0, float(weights.get(k, 0.0))) for k in valid_keys}
+    total = sum(filtered.values())
+    if total <= 0:
+        equal = round(1.0 / len(valid_keys), 4)
+        normalized = {k: equal for k in valid_keys}
+    else:
+        normalized = {k: round(v / total, 4) for k, v in filtered.items()}
+
+    # Absorb any floating-point rounding drift into the dominant criterion
+    drift = round(1.0 - sum(normalized.values()), 4)
+    if drift != 0:
+        top_key = max(normalized, key=lambda k: normalized[k])
+        normalized[top_key] = round(normalized[top_key] + drift, 4)
+    return normalized
+
+
+def resolve_weights(
+    category: CategoryType,
+    profile: Optional[str] = None,
+    custom_weights: Optional[Dict[str, float]] = None,
+    general_keywords: Optional[List[str]] = None,
+    user_request: str = "",
+) -> Tuple[Dict[str, float], str]:
+    """Resolve active weights and a human-readable Vietnamese profile label."""
+    category_profiles = SCORING_PROFILES[category]
+    valid_keys = list(DEFAULT_WEIGHTS_BY_CATEGORY[category].keys())
+
+    chosen_profile = profile if profile in category_profiles else None
+    if not chosen_profile:
+        inferred = infer_scoring_profile(general_keywords, user_request)
+        chosen_profile = inferred if inferred in category_profiles else "balanced"
+
+    base = dict(category_profiles[chosen_profile])
+
+    if custom_weights:
+        overrides = {
+            k: float(v)
+            for k, v in custom_weights.items()
+            if k in valid_keys and isinstance(v, (int, float)) and v > 0
+        }
+        if overrides:
+            # If user specifies partial weights summing < 1.0, scale remaining keys proportionally
+            override_sum = sum(overrides.values())
+            if override_sum < 1.0 and len(overrides) < len(valid_keys):
+                remaining_keys = [k for k in valid_keys if k not in overrides]
+                remaining_base_sum = sum(base[k] for k in remaining_keys)
+                remaining_budget = 1.0 - override_sum
+                merged = dict(overrides)
+                for k in remaining_keys:
+                    share = (base[k] / remaining_base_sum) if remaining_base_sum > 0 else (1.0 / len(remaining_keys))
+                    merged[k] = remaining_budget * share
+            else:
+                merged = {k: overrides.get(k, base[k]) for k in valid_keys}
+            return normalize_weights(merged, valid_keys), PROFILE_DISPLAY_LABELS["custom"]
+
+    return normalize_weights(base, valid_keys), PROFILE_DISPLAY_LABELS.get(chosen_profile, chosen_profile)
+
+
+def compute_weighted_total(
+    score: Dict[str, Any],
+    category: CategoryType,
+    weights: Optional[Dict[str, float]] = None,
+) -> float:
+    active_weights = weights or DEFAULT_WEIGHTS_BY_CATEGORY[category]
     return round(
-        sum(float(score[f"{criterion}_score"]) * weight for criterion, weight in weights.items()),
+        sum(float(score[f"{criterion}_score"]) * weight for criterion, weight in active_weights.items()),
         1,
     )
+
+
+def rerank_scored_products(
+    scored_list: List[Dict[str, Any]],
+    category: CategoryType,
+    weights: Dict[str, float],
+) -> List[Dict[str, Any]]:
+    """Recompute weighted_total and re-sort in pure Python without calling the LLM."""
+    reranked: List[Dict[str, Any]] = []
+    for item in scored_list:
+        updated = copy.deepcopy(item)
+        updated["weighted_total"] = compute_weighted_total(updated, category, weights)
+        reranked.append(updated)
+    reranked.sort(key=lambda entry: entry["weighted_total"], reverse=True)
+    return reranked
 
 
 def validate_scores(scores: List[Any], expected_count: int) -> None:
@@ -172,10 +463,16 @@ def validate_scores(scores: List[Any], expected_count: int) -> None:
         raise ScoringError(f"Invalid product indices from LLM: {indices}")
 
 
+def _pct(weight: float) -> str:
+    return f"{round(weight * 100)}%"
+
+
 def format_scores_for_prompt(
     scored_list: List[Dict[str, Any]],
-    category: Literal["laptop", "phone"],
+    category: CategoryType,
     products: List[Any] | None = None,
+    weights: Optional[Dict[str, float]] = None,
+    profile_label: Optional[str] = None,
 ) -> str:
     """Render the pre-computed score table for the report prompt."""
     if not scored_list:
@@ -185,18 +482,22 @@ def format_scores_for_prompt(
             "Hãy viết báo cáo dựa trên thông số sản phẩm và KHÔNG bịa điểm số.*\n"
         )
 
-    lines = ["### 📊 BẢNG ĐIỂM SỐ ĐÃ TÍNH (Python Weighted Scoring)\n"]
-    lines.append("*Điểm tổng do hệ thống tính với trọng số cố định — KHÔNG tự thay đổi*\n")
+    active_weights = weights or DEFAULT_WEIGHTS_BY_CATEGORY[category]
+    profile_note = f" — Hồ sơ trọng số: **{profile_label}**" if profile_label else ""
+
+    lines = [f"### 📊 BẢNG ĐIỂM SỐ ĐÃ TÍNH (Python Weighted Scoring{profile_note})\n"]
+    lines.append("*Điểm tổng do hệ thống tính với trọng số hiển thị bên dưới — KHÔNG tự thay đổi*\n")
 
     if category == "laptop":
-        lines.append(
-            "| Hạng | Tên SP | Hiệu năng (25%) | RAM (15%) | Lưu trữ (10%) | "
-            "Màn hình (15%) | Pin (15%) | Giá trị (12%) | Thiết kế (8%) | **TỔNG** |"
-        )
-        lines.append(
-            "|------|--------|-----------------|-----------|----------------|"
-            "---------------|-----------|---------------|----------------|----------|"
-        )
+        header_cols = [
+            f"Hiệu năng ({_pct(active_weights['performance'])})",
+            f"RAM ({_pct(active_weights['ram'])})",
+            f"Lưu trữ ({_pct(active_weights['storage'])})",
+            f"Màn hình ({_pct(active_weights['display'])})",
+            f"Pin ({_pct(active_weights['battery'])})",
+            f"Giá trị ({_pct(active_weights['value'])})",
+            f"Thiết kế ({_pct(active_weights['build'])})",
+        ]
         criteria = [
             "performance_score",
             "ram_score",
@@ -206,15 +507,32 @@ def format_scores_for_prompt(
             "value_score",
             "build_score",
         ]
+    elif category == "tablet":
+        header_cols = [
+            f"Hiệu năng ({_pct(active_weights['performance'])})",
+            f"Màn hình ({_pct(active_weights['display'])})",
+            f"Pin ({_pct(active_weights['battery'])})",
+            f"RAM/ROM ({_pct(active_weights['ram_storage'])})",
+            f"Di động ({_pct(active_weights['portability'])})",
+            f"Giá trị ({_pct(active_weights['value'])})",
+        ]
+        criteria = [
+            "performance_score",
+            "display_score",
+            "battery_score",
+            "ram_storage_score",
+            "portability_score",
+            "value_score",
+        ]
     else:
-        lines.append(
-            "| Hạng | Tên SP | Chipset (25%) | Camera (20%) | Pin (20%) | "
-            "Màn hình (15%) | RAM/Storage (10%) | Giá trị (10%) | **TỔNG** |"
-        )
-        lines.append(
-            "|------|--------|---------------|-------------|-----------|"
-            "---------------|-------------------|--------------|----------|"
-        )
+        header_cols = [
+            f"Chipset ({_pct(active_weights['performance'])})",
+            f"Camera ({_pct(active_weights['camera'])})",
+            f"Pin ({_pct(active_weights['battery'])})",
+            f"Màn hình ({_pct(active_weights['display'])})",
+            f"RAM/Storage ({_pct(active_weights['ram_storage'])})",
+            f"Giá trị ({_pct(active_weights['value'])})",
+        ]
         criteria = [
             "performance_score",
             "camera_score",
@@ -224,6 +542,9 @@ def format_scores_for_prompt(
             "value_score",
         ]
 
+    lines.append("| Hạng | Tên SP | " + " | ".join(header_cols) + " | **TỔNG** |")
+    lines.append("|------|--------|" + "|".join(["-------"] * len(header_cols)) + "|----------|")
+
     for rank, score in enumerate(scored_list, 1):
         name = str(score.get("product_name") or "")
         cells = " ".join(f"| {score.get(key, 0)}/10 " for key in criteria)
@@ -232,8 +553,8 @@ def format_scores_for_prompt(
         )
 
     lines.append(
-        "\n*Trọng số phản ánh mức ưu tiên của nhóm tiêu chí; "
-        "người dùng có thể yêu cầu điều chỉnh.*"
+        "\n*Trọng số phản ánh mức ưu tiên theo nhu cầu của bạn; "
+        "bạn có thể yêu cầu thay đổi trọng số (ví dụ: 'Ưu tiên pin 40% và giá 30%') để xếp hạng lại.*"
     )
     return "\n".join(lines)
 
@@ -244,6 +565,7 @@ def format_scores_for_prompt(
 
 
 def _cache_key(products: List[Any], category: str) -> str:
+    """Cache raw per-criterion scores independently of weights so weight changes reuse cached criteria."""
     payload = {
         "category": category,
         "products": [
@@ -282,16 +604,25 @@ def _set_cached(key: str, value: List[Dict[str, Any]]) -> None:
         _CACHE[key] = (time.monotonic(), copy.deepcopy(value))
 
 
-def _criteria_guide(category: Literal["laptop", "phone"]) -> str:
+def _criteria_guide(category: CategoryType) -> str:
     if category == "laptop":
         return """
-- performance_score (0-10): CPU — thế hệ chip, số nhân, TDP
+- performance_score (0-10): CPU/GPU — thế hệ chip, số nhân, TDP, card đồ họa
 - ram_score (0-10): RAM — dung lượng và loại
 - storage_score (0-10): loại ổ (NVMe PCIe 4 > PCIe 3 > SATA) và dung lượng
 - display_score (0-10): panel (OLED > IPS), độ phân giải, refresh rate, kích thước
 - battery_score (0-10): dung lượng Wh, công suất sạc
 - value_score (0-10): giá trị tương đối trong nhóm này
 - build_score (0-10): chất liệu, trọng lượng, độ bền
+"""
+    if category == "tablet":
+        return """
+- performance_score (0-10): chipset/CPU — hiệu năng xử lý, đa nhiệm
+- display_score (0-10): kích thước, tấm nền (OLED/Liquid Retina > IPS), tần số quét, độ sắc nét
+- battery_score (0-10): dung lượng pin mAh, thời lượng sử dụng, tốc độ sạc
+- ram_storage_score (0-10): RAM + bộ nhớ trong, hỗ trợ thẻ nhớ
+- portability_score (0-10): độ mỏng nhẹ, chất liệu, hỗ trợ bút/bàn phím
+- value_score (0-10): giá trị tương đối trong nhóm này
 """
     return """
 - performance_score (0-10): chipset — dòng chip, hiệu năng
@@ -305,15 +636,19 @@ def _criteria_guide(category: Literal["laptop", "phone"]) -> str:
 
 def score_products_with_llm(
     products: List[Any],
-    category: Literal["laptop", "phone"],
+    category: CategoryType,
+    weights: Optional[Dict[str, float]] = None,
 ) -> List[Dict[str, Any]]:
     """Score products, returning a deterministically sorted score list.
 
-    Raises:
-        ScoringError: if the model output is incomplete or malformed.
+    Per-criterion LLM scores are cached independently of weights, so changing
+    weights (e.g., via scoring profile or follow-up preference) recomputes
+    totals instantly in Python.
     """
     if not products:
         return []
+
+    active_weights = weights or DEFAULT_WEIGHTS_BY_CATEGORY[category]
 
     # Import lazily so pure helpers stay usable without an API key.
     from app.config import llm
@@ -329,15 +664,21 @@ def score_products_with_llm(
     cache_key = _cache_key(scored_products, category)
     cached = _get_cached(cache_key)
     if cached is not None:
-        logger.info("Scoring cache hit ({} products)", len(cached))
-        return cached
+        logger.info("Scoring cache hit ({} products), applying active weights", len(cached))
+        return rerank_scored_products(cached, category, active_weights)
 
     serialized = json.dumps(
         [_as_dict(product) for product in scored_products],
         ensure_ascii=False,
         default=str,
     )
-    output_model = LaptopScoringResult if category == "laptop" else PhoneScoringResult
+    if category == "laptop":
+        output_model = LaptopScoringResult
+    elif category == "tablet":
+        output_model = TabletScoringResult
+    else:
+        output_model = PhoneScoringResult
+
     structured_llm = llm.with_structured_output(output_model)
     expected = len(scored_products)
 
@@ -371,19 +712,17 @@ Dữ liệu sản phẩm (index 0..{expected - 1}):
     if not valid or result is None:
         raise ScoringError(f"Could not obtain valid scores: {last_error}")
 
-    scored_list: List[Dict[str, Any]] = []
+    raw_scored_list: List[Dict[str, Any]] = []
     for score_obj in result.scores:
         score = score_obj.model_dump()
         index = int(score["product_index"])
         if not 0 <= index < expected:
             raise ScoringError(f"Score index out of range: {index}")
         score["product_name"] = product_name(scored_products[index])
-        score["weighted_total"] = compute_weighted_total(score, category)
-        scored_list.append(score)
+        raw_scored_list.append(score)
 
-    scored_list.sort(key=lambda item: item["weighted_total"], reverse=True)
-    _set_cached(cache_key, scored_list)
-    return scored_list
+    _set_cached(cache_key, raw_scored_list)
+    return rerank_scored_products(raw_scored_list, category, active_weights)
 
 
 def clear_scoring_cache() -> None:

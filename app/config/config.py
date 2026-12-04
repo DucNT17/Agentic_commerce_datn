@@ -82,6 +82,22 @@ class AppSettings(BaseSettings):
     scoring_max_products: int = Field(default=15, ge=1, le=30)
     scoring_cache_ttl_seconds: int = Field(default=600, ge=0)
 
+    # Phase 2 AI Engine features
+    enable_hybrid_search: bool = Field(
+        default=True,
+        description="Enable pgvector + lexical hybrid search with RRF when available",
+    )
+    min_search_results_before_relax: int = Field(
+        default=3,
+        ge=1,
+        le=15,
+        description="Trigger automatic query relaxation if fewer products are found",
+    )
+    use_optimized_prompts: bool = Field(
+        default=False,
+        description="Load APO-optimized buyer prompt templates from app/data/optimized_prompts",
+    )
+
     @model_validator(mode="after")
     def _validate_security(self) -> "AppSettings":
         weak_secret = (
@@ -120,6 +136,10 @@ class LLMConfig(BaseSettings):
     # OpenAI Configuration
     openai_api_key: str = Field(default="", description="OpenAI API Key")
     openai_model: str = Field(default="gpt-4o-mini", description="OpenAI model name")
+    openai_embedding_model: str = Field(
+        default="text-embedding-3-small",
+        description="OpenAI embedding model for pgvector hybrid search",
+    )
     openai_temperature: float = Field(
         default=0.4, description="Temperature for LLM responses"
     )

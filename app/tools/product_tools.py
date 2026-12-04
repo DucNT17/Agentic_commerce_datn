@@ -9,9 +9,15 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, or_, and_, cast, String
 
 
+from app.config import settings
 from app.models.product import Product as ProductDBModel # Model CSDL
 from app.schemas.product import ProductRuntime # Schema chuẩn hóa
 from app.models.base import SessionLocal
+from app.services.embedding_service import (
+    embed_text,
+    lexical_keyword_rerank,
+    reciprocal_rank_fusion,
+)
 from loguru import logger
 
 
@@ -34,6 +40,8 @@ class LocalSearchInput(BaseModel):
     brand: Optional[str] = Field(None, description="Thương hiệu sản phẩm, ví dụ: 'Dell', 'Apple'")
     name_keywords: Optional[List[str]] = Field(None, description="Từ khóa tìm kiếm trong TÊN sản phẩm, ví dụ: 'iPhone 15', 'Galaxy S24', 'MacBook Pro'. Dùng khi người dùng đề cập đến tên dòng sản phẩm cụ thể.")
     spec_keywords: Optional[List[str]] = Field(None, description="Danh sách từ khóa thông số, ví dụ: 'RTX 4060', '16GB RAM'")
+    general_keywords: Optional[List[str]] = Field(None, description="Từ khóa ngữ cảnh/nhu cầu chung (ví dụ: 'mỏng nhẹ', 'pin trâu', 'văn phòng', 'gaming')")
+    semantic_query: Optional[str] = Field(None, description="Truy vấn ngôn ngữ tự nhiên cho tìm kiếm ngữ nghĩa (pgvector)")
 
 class EbaySearchInput(BaseModel):
     """Cấu trúc dữ liệu đầu vào cho công cụ tìm kiếm eBay API."""
@@ -85,25 +93,25 @@ def query_local_database_tool(
     max_price: Optional[int] = None,
     brand: Optional[str] = None,
     name_keywords: Optional[List[str]] = None,
-    spec_keywords: Optional[List[str]] = None
+    spec_keywords: Optional[List[str]] = None,
+    general_keywords: Optional[List[str]] = None,
+    semantic_query: Optional[str] = None,
 ) -> str:
     """
-    Sử dụng công cụ này để tìm kiếm sản phẩm (điện thoại, máy tính) 
-    trong cơ sở dữ liệu nội bộ (chứa data từ Tiki, Shopee).
-    
-    Hỗ trợ tìm kiếm theo:
-    - category: Danh mục sản phẩm (case-insensitive, partial match)
-    - min_price/max_price: Khoảng giá (VND)
-    - brand: Thương hiệu (case-insensitive, partial match)
-    - name_keywords: Từ khóa trong TÊN sản phẩm (ví dụ: 'iPhone 15', 'Galaxy S24') - tìm sản phẩm có tên chứa TẤT CẢ keywords (AND logic)
-    - spec_keywords: Tìm kiếm trong thông số kỹ thuật (JSONB) - tìm sản phẩm chứa BẤT KỲ keyword nào (OR logic)
+    Sử dụng công cụ này để tìm kiếm sản phẩm (điện thoại, máy tính, tablet)
+    trong cơ sở dữ liệu nội bộ kết hợp Structured SQL + Semantic Search (pgvector + RRF).
     """
-    logger.info(f"--- TOOL: Bắt đầu tìm kiếm CSDL nội bộ...")
-    logger.info(f"  - Category: {category}")
-    logger.info(f"  - Price range: {min_price} - {max_price} VND")
-    logger.info(f"  - Brand: {brand}")
-    logger.info(f"  - Name keywords: {name_keywords}")
-    logger.info(f"  - Spec keywords: {spec_keywords}")
+    logger.info("--- TOOL: Bắt đầu tìm kiếm CSDL nội bộ (Hybrid SQL + Vector)...")
+    logger.info(
+        "  category={} price={}-{} brand={} name_kw={} spec_kw={} general_kw={}",
+        category,
+        min_price,
+        max_price,
+        brand,
+        name_keywords,
+        spec_keywords,
+        general_keywords,
+    )
     
     db: Session = SessionLocal()
     try:
@@ -124,76 +132,96 @@ def query_local_database_tool(
             logger.info(f"ERROR: {error_msg}")
             return json.dumps({"error": error_msg}, ensure_ascii=False, indent=2)
         
-        # Bắt đầu với query cơ bản, chỉ lấy sản phẩm còn hàng
-        query = db.query(ProductDBModel).filter(ProductDBModel.is_available == True)
-        
-        # Filter theo category (case-insensitive, partial match)
-        # Loại bỏ khoảng trắng và kiểm tra empty string
+        # Base hard filters (dùng chung cho cả SQL và pgvector)
+        base_query = db.query(ProductDBModel).filter(ProductDBModel.is_available == True)
         if category:
             category = category.strip()
             if category:
-                query = query.filter(ProductDBModel.category.ilike(f"%{category}%"))
-        
-        # Filter theo khoảng giá
+                base_query = base_query.filter(ProductDBModel.category.ilike(f"%{category}%"))
         if min_price is not None:
-            query = query.filter(ProductDBModel.price >= min_price)
+            base_query = base_query.filter(ProductDBModel.price >= min_price)
         if max_price is not None:
-            query = query.filter(ProductDBModel.price <= max_price)
-        
-        # Filter theo brand (case-insensitive, partial match)
-        # Loại bỏ khoảng trắng và kiểm tra empty string
+            base_query = base_query.filter(ProductDBModel.price <= max_price)
         if brand:
             brand = brand.strip()
             if brand:
-                query = query.filter(ProductDBModel.brand.ilike(f"%{brand}%"))
-        
-        # Filter theo name_keywords (tìm trong TÊN sản phẩm)
-        # Sử dụng AND logic: sản phẩm phải chứa TẤT CẢ các keywords trong tên
+                base_query = base_query.filter(ProductDBModel.brand.ilike(f"%{brand}%"))
+
+        # --- Nhánh 1: Structured SQL query ---
+        sql_query = base_query
         if name_keywords:
             valid_name_keywords = [kw.strip() for kw in name_keywords if kw and kw.strip()]
-            if valid_name_keywords:
-                for keyword in valid_name_keywords:
-                    query = query.filter(ProductDBModel.name.ilike(f"%{keyword}%"))
-        
-        # Tìm kiếm trong specifications (JSONB)
-        # Lọc bỏ các keyword rỗng và None
+            for keyword in valid_name_keywords:
+                sql_query = sql_query.filter(ProductDBModel.name.ilike(f"%{keyword}%"))
+
         if spec_keywords:
-            # Loại bỏ None và empty strings
             valid_keywords = [kw.strip() for kw in spec_keywords if kw and kw.strip()]
-            
             if valid_keywords:
                 spec_conditions = []
-                # Chỉ tìm kiếm trong các sản phẩm có specifications không null
-                query = query.filter(ProductDBModel.specifications.isnot(None))
-                
+                sql_query = sql_query.filter(ProductDBModel.specifications.isnot(None))
                 for keyword in valid_keywords:
-                    # Sử dụng ::text để chuyển JSONB thành text (hiệu quả hơn cast)
-                    # ilike đã case-insensitive nên không cần .lower()
                     spec_text = cast(ProductDBModel.specifications, String)
-                    spec_conditions.append(
-                        spec_text.ilike(f"%{keyword}%")
-                    )
-                
-                # Nếu có nhiều keywords, tìm sản phẩm chứa BẤT KỲ keyword nào (OR)
+                    spec_conditions.append(spec_text.ilike(f"%{keyword}%"))
                 if spec_conditions:
-                    query = query.filter(or_(*spec_conditions))
-        
-        # Sắp xếp: ưu tiên rating cao, sau đó giá cao -> thấp 
-        # (để hiển thị sản phẩm cao cấp hơn trước khi người dùng tìm "dưới X triệu")
-        query = query.order_by(
+                    sql_query = sql_query.filter(or_(*spec_conditions))
+
+        sql_query = sql_query.order_by(
             ProductDBModel.rating_score.desc().nulls_last(),
             ProductDBModel.price.desc()
         )
-        
-        # Giới hạn số lượng kết quả: 15 sản phẩm từ database
-        db_results = query.limit(15).all()
-        
-        logger.info(f"  - Tìm thấy {len(db_results)} sản phẩm từ database")
-        
-        # Chuẩn hóa kết quả
-        normalized_results = [nomalize_db_product(product) for product in db_results]
-        
-        # Trả về chuỗi JSON (sử dụng custom encoder để xử lý Decimal, datetime)
+        sql_results = [nomalize_db_product(p) for p in sql_query.limit(20).all()]
+
+        # --- Nhánh 2: Semantic pgvector search (khi bật hybrid search và có ngữ cảnh) ---
+        vector_results: List[Dict[str, Any]] = []
+        effective_semantic_text = (semantic_query or "").strip()
+        if not effective_semantic_text and general_keywords:
+            effective_semantic_text = " ".join(kw for kw in general_keywords if kw)
+
+        if settings.enable_hybrid_search and effective_semantic_text:
+            query_vector = embed_text(effective_semantic_text)
+            if query_vector is not None:
+                try:
+                    vec_query = (
+                        base_query.filter(ProductDBModel.embedding.isnot(None))
+                        .order_by(ProductDBModel.embedding.cosine_distance(query_vector))
+                        .limit(15)
+                    )
+                    vector_results = [nomalize_db_product(p) for p in vec_query.all()]
+                    logger.info("  - pgvector semantic search trả về {} sản phẩm", len(vector_results))
+                except Exception as vec_exc:  # noqa: BLE001
+                    logger.debug("pgvector query skipped (extension/column not ready): {}", vec_exc)
+                    db.rollback()
+
+        # --- Fusion (RRF) + Lexical general_keywords boost ---
+        ranked_lists: List[List[Dict[str, Any]]] = []
+        if sql_results:
+            ranked_lists.append(sql_results)
+        if vector_results:
+            ranked_lists.append(vector_results)
+        if general_keywords and (sql_results or vector_results):
+            combined_pool = sql_results + [
+                item for item in vector_results
+                if item.get("url") not in {p.get("url") for p in sql_results}
+            ]
+            ranked_lists.append(lexical_keyword_rerank(combined_pool, general_keywords))
+
+        if len(ranked_lists) > 1:
+            normalized_results = reciprocal_rank_fusion(
+                ranked_lists,
+                key_fn=lambda item: (item.get("source"), item.get("url") or item.get("name")),
+                k=60,
+            )[:15]
+        elif ranked_lists:
+            normalized_results = ranked_lists[0][:15]
+        else:
+            normalized_results = []
+
+        logger.info(
+            "  - Hybrid search done: sql={} vector={} fused={}",
+            len(sql_results),
+            len(vector_results),
+            len(normalized_results),
+        )
         return json.dumps(normalized_results, cls=CustomJSONEncoder, ensure_ascii=False, indent=2)
         
     except Exception as e:

@@ -72,6 +72,21 @@ class ShoppingPlan(BaseModel):
         default_factory=list,
         description="Danh sách từng sản phẩm RIÊNG LẺ khi người dùng muốn SO SÁNH 2+ sản phẩm cụ thể (ví dụ: 'So sánh iPhone 15 và Samsung S24' -> 2 phần tử). Để rỗng [] nếu chỉ tìm kiếm thông thường."
     )
+    scoring_profile: Optional[Literal[
+        "balanced",
+        "gaming",
+        "office_portable",
+        "camera_first",
+        "battery_first",
+        "budget_value"
+    ]] = Field(
+        None,
+        description="Hồ sơ trọng số chấm điểm phù hợp nhất với nhu cầu: 'gaming', 'office_portable', 'camera_first', 'battery_first', 'budget_value', hoặc 'balanced'."
+    )
+    custom_weights: Optional[Dict[str, float]] = Field(
+        None,
+        description="Trọng số tùy chỉnh nếu người dùng nêu rõ tỷ lệ ưu tiên (ví dụ: 'ưu tiên pin 40%, giá 30%' -> {'battery': 0.4, 'value': 0.3}). Để None nếu người dùng không nêu tỷ lệ."
+    )
 
 def planner_node(state: AgentState) -> Dict[str, Any]:
     """
@@ -304,6 +319,16 @@ Nhiệm vụ DUY NHẤT của bạn là phân tích yêu cầu mua sắm của n
     ]
   }}
   ```
+
+### 8. `scoring_profile` và `custom_weights` (Ưu tiên chấm điểm)
+- Chọn `scoring_profile` phù hợp nhất:
+  - `"gaming"`: laptop/điện thoại chơi game, đồ họa, hiệu năng cao
+  - `"office_portable"`: văn phòng, học tập, sinh viên, mỏng nhẹ, dễ mang đi
+  - `"camera_first"`: điện thoại chụp ảnh đẹp, quay phim, camera tốt
+  - `"battery_first"`: ưu tiên pin trâu, dùng lâu
+  - `"budget_value"`: giá rẻ, tiết kiệm, đáng tiền nhất trong tầm giá
+  - `"balanced"`: nhu cầu cân bằng chung
+- Nếu người dùng nêu rõ % ưu tiên cho tiêu chí cụ thể (VD: *"ưu tiên pin 40%, camera 30%"*), điền `custom_weights: {"battery": 0.4, "camera": 0.3}` (các key hợp lệ: `performance`, `ram`, `storage`, `display`, `battery`, `value`, `build`, `camera`, `ram_storage`, `portability`).
 
 ---
 

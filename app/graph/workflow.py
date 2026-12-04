@@ -24,6 +24,7 @@ from app.graph.state import AgentState
 from app.agents.planner_agent import planner_node
 from app.agents.data_agent import data_node
 from app.agents.buyer_agent import buyer_node
+from app.agents.critic_agent import critic_node
 from app.config import llm
 
 
@@ -201,18 +202,21 @@ def route_after_manager(state: AgentState) -> Literal["planner", "buyer", "end"]
         return "end"
 
 
-def route_after_buyer(state: AgentState) -> Literal["manager", "end"]:
+def route_after_buyer(state: AgentState) -> Literal["manager", "critic", "end"]:
     """
     Router sau Buyer node.
-    Kiểm tra nếu buyer yêu cầu chuyển về manager (yêu cầu mới).
+    - Nếu buyer yêu cầu tìm kiếm mới -> quay về manager.
+    - Nếu có product_list & báo cáo -> chạy Critic kiểm định độ trung thực trước khi kết thúc.
+    - Ngược lại -> kết thúc ngay.
     """
     next_agent = state.get("next_agent", "")
     logger.info(f">>> Routing after Buyer: next_agent = {next_agent}")
     
     if next_agent == "manager":
         return "manager"
-    else:
-        return "end"
+    if state.get("product_list") and state.get("final_report"):
+        return "critic"
+    return "end"
 
 
 # ==============================================================================
@@ -252,6 +256,7 @@ def build_shopping_graph() -> StateGraph:
     graph.add_node("planner", planner_node)
     graph.add_node("data_agent", data_node)
     graph.add_node("buyer", buyer_node)
+    graph.add_node("critic", critic_node)
     
     # === Thêm các Edges ===
     
@@ -275,15 +280,19 @@ def build_shopping_graph() -> StateGraph:
     # 4. DataAgent -> Buyer (luôn luôn)
     graph.add_edge("data_agent", "buyer")
     
-    # 5. Buyer -> (conditional) Manager/END
+    # 5. Buyer -> (conditional) Manager/Critic/END
     graph.add_conditional_edges(
         "buyer",
         route_after_buyer,
         {
             "manager": "manager",
+            "critic": "critic",
             "end": END
         }
     )
+
+    # 6. Critic -> END
+    graph.add_edge("critic", END)
     
     return graph
 
@@ -324,7 +333,12 @@ def create_initial_state(user_message: str) -> AgentState:
         "next_agent_to_call": None,
         "next_agent": None,
         "previous_agent": None,
-        "intent_level": None
+        "intent_level": None,
+        "relaxation_notes": [],
+        "scored_products": None,
+        "scoring_weights": None,
+        "scoring_profile_label": None,
+        "grounding_report": None,
     }
 
 

@@ -87,3 +87,14 @@ class AgentState(TypedDict):
     # - 2: product_comparison -> so sánh sản phẩm cụ thể
     # - 3: shopping_report -> tạo báo cáo đầy đủ theo tiêu chí
     intent_level: Optional[int]
+
+    # Ghi chú nới lỏng truy vấn khi DataAgent tự động mở rộng bộ lọc (Self-Correction)
+    relaxation_notes: Optional[List[str]]
+
+    # Điểm chấm tiêu chí & cấu hình trọng số hiện hành (dùng cho follow-up re-ranking & Critic)
+    scored_products: Optional[List[Dict[str, Any]]]
+    scoring_weights: Optional[Dict[str, float]]
+    scoring_profile_label: Optional[str]
+
+    # Báo cáo kiểm định độ trung thực (Grounding / Factuality Critic)
+    grounding_report: Optional[Dict[str, Any]]

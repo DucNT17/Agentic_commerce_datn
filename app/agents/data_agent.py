@@ -3,7 +3,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
@@ -121,7 +121,18 @@ CATEGORY_MAPPING: Dict[str, str] = {
 }
 
 
-def build_search_targets(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+BROAD_CATEGORY_FALLBACK: Dict[str, str] = {
+    "Laptop Gaming": "Laptop",
+    "Laptop Truyền Thống": "Laptop",
+    "Laptop 2 trong 1": "Laptop",
+    "Macbook": "Laptop",
+}
+
+
+def build_search_targets(
+    plan: Dict[str, Any],
+    user_request: str = "",
+) -> List[Dict[str, Any]]:
     """Expand a ShoppingPlan into one or more per-product search specs.
 
     Comparison plans supply ``comparison_targets`` so each product is queried
@@ -129,10 +140,16 @@ def build_search_targets(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
     raw_targets = plan.get("comparison_targets") or []
     valid_targets = [t for t in raw_targets if isinstance(t, dict) and (t.get("name_keywords") or t.get("brand"))]
+    general_keywords = plan.get("general_keywords") or []
 
     if valid_targets:
         targets: List[Dict[str, Any]] = []
         for target in valid_targets:
+            target_text = " ".join(
+                [str(target.get("brand") or "")]
+                + list(target.get("name_keywords") or [])
+                + list(target.get("spec_keywords") or [])
+            ).strip()
             targets.append(
                 {
                     "category": target.get("category") or plan.get("category"),
@@ -141,6 +158,8 @@ def build_search_targets(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "brand": target.get("brand"),
                     "name_keywords": target.get("name_keywords") or [],
                     "spec_keywords": target.get("spec_keywords") or plan.get("spec_keywords") or [],
+                    "general_keywords": general_keywords,
+                    "semantic_query": target_text or user_request,
                 }
             )
         return targets
@@ -153,8 +172,48 @@ def build_search_targets(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
             "brand": plan.get("brand"),
             "name_keywords": plan.get("name_keywords") or [],
             "spec_keywords": plan.get("spec_keywords") or [],
+            "general_keywords": general_keywords,
+            "semantic_query": user_request or " ".join(general_keywords),
         }
     ]
+
+
+def relax_search_target(target: Dict[str, Any], stage: int) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Produce a relaxed copy of a search target when strict filtering returns too few items.
+
+    Stage 1: Drop strict spec_keywords and widen price bounds by +/- 15%.
+    Stage 2: Broaden specific subcategories (e.g. Laptop Gaming -> Laptop) and drop name_keywords
+             if no brand-only match was found.
+    """
+    relaxed = dict(target)
+    notes: List[str] = []
+
+    if stage == 1:
+        if relaxed.get("spec_keywords"):
+            relaxed["spec_keywords"] = []
+            notes.append("bỏ bớt lọc thông số cứng")
+        if relaxed.get("min_price"):
+            relaxed["min_price"] = int(relaxed["min_price"] * 0.85)
+            notes.append("nới giá tối thiểu -15%")
+        if relaxed.get("max_price"):
+            relaxed["max_price"] = int(relaxed["max_price"] * 1.15)
+            notes.append("nới ngân sách tối đa +15%")
+    elif stage == 2:
+        relaxed["spec_keywords"] = []
+        cat = relaxed.get("category")
+        if cat in BROAD_CATEGORY_FALLBACK:
+            relaxed["category"] = BROAD_CATEGORY_FALLBACK[cat]
+            notes.append(f"mở rộng danh mục '{cat}' → '{relaxed['category']}'")
+        if relaxed.get("max_price"):
+            relaxed["max_price"] = int(relaxed["max_price"] * 1.25)
+            notes.append("nới ngân sách +25%")
+        if relaxed.get("brand") and not relaxed.get("name_keywords"):
+            notes.append(f"mở rộng ngoài thương hiệu {relaxed['brand']}")
+            relaxed["brand"] = None
+
+    if not notes:
+        return relaxed, None
+    return relaxed, "Tự động điều chỉnh bộ lọc: " + ", ".join(notes)
 
 
 def build_ebay_queries(target: Dict[str, Any]) -> List[str]:
@@ -225,16 +284,33 @@ def data_node(state: AgentState) -> Dict[str, Any]:
 
     logger.info("Data agent plan: {}", plan)
 
-    targets = build_search_targets(plan)
+    user_request = state.get("user_request") or ""
+    targets = build_search_targets(plan, user_request=user_request)
     rate = settings.usd_to_vnd_rate
     min_price_usd = int(plan["min_price"] / rate) if plan.get("min_price") else None
     max_price_usd = int(plan["max_price"] / rate) if plan.get("max_price") else None
+    relaxation_notes: List[str] = []
 
-    # --- Local DB (per target so multi-product comparison never ANDs different models) ---
+    # --- Local DB (per target + automatic self-correction relaxation when too sparse) ---
     logger.info("Data agent: querying local DB ({} target(s))", len(targets))
+    min_threshold = 1 if len(targets) > 1 else settings.min_search_results_before_relax
     local_buckets: List[List[Dict[str, Any]]] = []
     for target in targets:
-        local_buckets.append(_search_local_db(target))
+        bucket = _search_local_db(target)
+        if len(bucket) < min_threshold:
+            for stage in (1, 2):
+                relaxed_target, note = relax_search_target(target, stage)
+                if not note:
+                    continue
+                extra = _search_local_db(relaxed_target)
+                if extra:
+                    bucket = dedupe_products(bucket + extra)
+                    if note not in relaxation_notes:
+                        relaxation_notes.append(note)
+                    logger.info("Data agent relaxation stage {} added hits (total={})", stage, len(bucket))
+                if len(bucket) >= min_threshold:
+                    break
+        local_buckets.append(bucket)
     local_data = _interleave_buckets(local_buckets) if len(local_buckets) > 1 else (local_buckets[0] if local_buckets else [])
 
     # --- eBay (parallel across targets/queries, bounded) ---
@@ -277,12 +353,16 @@ def data_node(state: AgentState) -> Dict[str, Any]:
             logger.debug("Skipping unparsable product: {}", exc)
 
     logger.info(
-        "Data agent done: targets={} local={} ebay={} unique={} parsed={}",
+        "Data agent done: targets={} local={} ebay={} unique={} parsed={} relaxations={}",
         len(targets),
         len(local_data),
         len(ebay_data),
         len(merged),
         len(final_product_list),
+        len(relaxation_notes),
     )
 
-    return {"product_list": final_product_list}
+    return {
+        "product_list": final_product_list,
+        "relaxation_notes": relaxation_notes,
+    }

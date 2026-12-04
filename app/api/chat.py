@@ -112,11 +112,13 @@ def _restore_chat_state(chat: Chat, existing_messages: list) -> tuple:
     """Read the saved agent state from chats.state, falling back to legacy message.parts."""
     product_list = None
     final_report = None
+    scored_products = None
 
     saved = getattr(chat, "state", None)
     if isinstance(saved, dict):
         product_list = saved.get("product_list")
         final_report = saved.get("final_report")
+        scored_products = saved.get("scored_products")
 
     if product_list is None:
         for msg in existing_messages:
@@ -131,7 +133,7 @@ def _restore_chat_state(chat: Chat, existing_messages: list) -> tuple:
             except (json.JSONDecodeError, TypeError):
                 continue
 
-    return product_list, final_report
+    return product_list, final_report, scored_products
 
 
 async def stream_langgraph_response(
@@ -154,7 +156,7 @@ async def stream_langgraph_response(
             messages.append(AIMessage(content=msg.content))
     messages.append(HumanMessage(content=user_message))
 
-    restored_product_list, restored_final_report = _restore_chat_state(chat, existing_messages)
+    restored_product_list, restored_final_report, restored_scored_products = _restore_chat_state(chat, existing_messages)
     has_previous_report = bool(restored_product_list) and restored_final_report is not None
     logger.info(
         "Chat stream start: chat={} restored={} products={}",
@@ -174,6 +176,12 @@ async def stream_langgraph_response(
         "next_agent_to_call": None,
         "next_agent": None,
         "previous_agent": None,
+        "intent_level": None,
+        "relaxation_notes": [],
+        "scored_products": restored_scored_products,
+        "scoring_weights": None,
+        "scoring_profile_label": None,
+        "grounding_report": None,
     }
 
     message_id = str(uuid.uuid4())
@@ -300,6 +308,10 @@ async def stream_langgraph_response(
                 "query": user_message,
                 "product_count": len(final_state.get("product_list", [])),
                 "plan": final_state.get("plan"),
+                "scoring_profile": final_state.get("scoring_profile_label"),
+                "scoring_weights": final_state.get("scoring_weights"),
+                "scored_products": final_state.get("scored_products"),
+                "grounding_report": final_state.get("grounding_report"),
             },
         )
         db.add(artifact)
@@ -327,6 +339,7 @@ async def stream_langgraph_response(
     if chat.user_id is not None:
         product_list_to_save = final_state.get("product_list") or restored_product_list
         final_report_to_save = final_state.get("final_report") or restored_final_report
+        scored_products_to_save = final_state.get("scored_products") or restored_scored_products
         if product_list_to_save is not None or final_report_to_save is not None:
             if product_list_to_save:
                 product_list_to_save = [
@@ -337,6 +350,7 @@ async def stream_langgraph_response(
                 {
                     "product_list": product_list_to_save,
                     "final_report": final_report_to_save,
+                    "scored_products": scored_products_to_save,
                 }
             )
             db.add(chat)

@@ -10,8 +10,55 @@ Scoring approach:
 """
 
 import re
-from typing import Dict, Any, List, Tuple
-from app.config.config import llm
+from typing import Dict, Any, List, Tuple, Optional
+from loguru import logger
+from app.agents.critic_agent import evaluate_report_grounding
+
+
+def compute_report_reward_detailed(
+    generated_report: str,
+    task: Dict[str, Any],
+    use_llm_judge: bool = True,
+) -> Dict[str, Any]:
+    """
+    Tính reward đa chiều cho báo cáo được generate:
+    - Structure / Format compliance (rule-based)
+    - Grounding / Factuality (URL hợp lệ, nhất quán điểm số, độ phủ sản phẩm)
+    - LLM-as-judge (tùy chọn)
+    """
+    if not generated_report or len(generated_report.strip()) < 100:
+        return {
+            "total": 0.0,
+            "structure": 0.0,
+            "grounding": 0.0,
+            "llm_judge": None,
+            "rule_details": {},
+            "grounding_details": {"grounding_score": 0.0, "issues": ["Báo cáo quá ngắn."]},
+        }
+
+    rule_score, rule_details = _rule_based_scoring(generated_report, task)
+    grounding_details = evaluate_report_grounding(
+        report=generated_report,
+        product_list=task.get("product_list"),
+        scored_products=task.get("scored_products"),
+    )
+    grounding_score = float(grounding_details["grounding_score"])
+
+    llm_score: Optional[float] = None
+    if use_llm_judge:
+        llm_score = _llm_judge_scoring(generated_report, task)
+        final_score = (rule_score * 0.25) + (grounding_score * 0.35) + (llm_score * 0.40)
+    else:
+        final_score = (rule_score * 0.50) + (grounding_score * 0.50)
+
+    return {
+        "total": round(min(max(final_score, 0.0), 1.0), 4),
+        "structure": round(rule_score, 4),
+        "grounding": round(grounding_score, 4),
+        "llm_judge": round(llm_score, 4) if llm_score is not None else None,
+        "rule_details": rule_details,
+        "grounding_details": grounding_details,
+    }
 
 
 def compute_report_reward(
@@ -20,31 +67,14 @@ def compute_report_reward(
     use_llm_judge: bool = True
 ) -> float:
     """
-    Tính reward cho báo cáo được generate.
-    
-    Args:
-        generated_report: Báo cáo được LLM generate
-        task: Task object chứa user_request và product_list
-        use_llm_judge: Có sử dụng LLM để đánh giá không (tốn API calls)
-        
-    Returns:
-        float: Reward từ 0.0 đến 1.0
+    Tính reward tổng (0.0 - 1.0) cho báo cáo được generate.
     """
-    if not generated_report or len(generated_report.strip()) < 100:
-        return 0.0
-    
-    # Rule-based scoring (40%)
-    rule_score, rule_details = _rule_based_scoring(generated_report, task)
-    
-    if use_llm_judge:
-        # LLM-as-judge scoring (60%)
-        llm_score = _llm_judge_scoring(generated_report, task)
-        final_score = (rule_score * 0.4) + (llm_score * 0.6)
-    else:
-        # Only rule-based (faster, no API calls)
-        final_score = rule_score
-    
-    return min(max(final_score, 0.0), 1.0)
+    detailed = compute_report_reward_detailed(
+        generated_report=generated_report,
+        task=task,
+        use_llm_judge=use_llm_judge,
+    )
+    return float(detailed["total"])
 
 
 def _rule_based_scoring(
@@ -171,6 +201,8 @@ Không giải thích, không viết thêm gì khác.
 """
     
     try:
+        from app.config.config import llm
+
         response = llm.invoke(judge_prompt)
         content = response.content.strip()
         
@@ -187,7 +219,7 @@ Không giải thích, không viết thêm gì khác.
         return 0.5  # Default if parsing fails
         
     except Exception as e:
-        print(f"⚠️ LLM judge error: {e}")
+        logger.warning("LLM judge error: {}", e)
         return 0.5  # Default on error
 
 

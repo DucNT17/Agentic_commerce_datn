@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlalchemy import Column, Integer, String, Float, Text, DateTime, Boolean, Index, Numeric
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
+from pgvector.sqlalchemy import Vector
 from .base import Base
 
 
@@ -34,6 +35,9 @@ class Product(Base):
     # Dùng JSONB để lưu trữ thông số kỹ thuật linh hoạt
     # Đây là "bộ não" để Agent AI so sánh
     specifications = Column(JSONB, nullable=True)
+
+    # Dense vector embedding (1536-dim, OpenAI text-embedding-3-small) cho Hybrid Search
+    embedding = Column(Vector(1536), nullable=True)
     
     # --- Đánh giá (nếu có) ---
     rating_score = Column(Float, nullable=True) # Điểm đánh giá
